@@ -7,7 +7,7 @@ import { api, agentChat } from '../api';
 type ToolStep = { name: string; args: any; preview?: string; isError?: boolean; done?: boolean };
 type Msg = { role: 'user' | 'ai'; text: string; steps?: ToolStep[] };
 
-export default function AssistantPage() {
+export default function AssistantPage({ auth }: { auth?: { perms?: string[] } }) {
   const [tab, setTab] = React.useState<'chat' | 'owui'>('chat');
   const { data: cfg } = useAiCfg();
 
@@ -24,7 +24,7 @@ export default function AssistantPage() {
           <button className={tab === 'owui' ? 'on' : ''} onClick={() => setTab('owui')}>Open WebUI</button>
         </div>
       </div>
-      {tab === 'chat' ? <AgentChat /> : <OwuiFrame cfg={cfg} />}
+      {tab === 'chat' ? <AgentChat canConfigure={!!auth?.perms?.includes('platform.config')} /> : <OwuiFrame cfg={cfg} />}
     </div>
   );
 }
@@ -49,7 +49,18 @@ function useSession() {
   return session;
 }
 
-function AgentChat() {
+export function clearAssistantSession() {
+  session.abort?.();
+  patchSession(s => {
+    s.threadId = crypto.randomUUID();
+    s.msgs = [];
+    s.input = '';
+    s.busy = false;
+    s.abort = null;
+  });
+}
+
+export function AgentChat({ context, canConfigure }: { context?: string; canConfigure: boolean }) {
   const s = useSession();
   const [health, setHealth] = React.useState<any>(null);
   const [hErr, setHErr] = React.useState('');
@@ -75,7 +86,9 @@ function AgentChat() {
     // 只更新最后一条 ai 消息
     const patch = (fn: (m: Msg) => Msg) =>
       patchSession(st => { const c = [...st.msgs]; c[c.length - 1] = fn(c[c.length - 1]); st.msgs = c; });
-    session.abort = agentChat(session.threadId, message, ev => {
+    const threadId = session.threadId;
+    session.abort = agentChat(threadId, context ? `当前页面：${context}\n${message}` : message, ev => {
+      if (session.threadId !== threadId) return;
       if (ev.type === 'token') patch(m => ({ ...m, text: m.text + ev.text }));
       else if (ev.type === 'tool_start')
         patch(m => ({ ...m, steps: [...(m.steps || []), { name: ev.name, args: ev.args }] }));
@@ -111,7 +124,7 @@ function AgentChat() {
           {owuiHint && <span>工具层已加载 {health.mcp?.tools} 个工具；还差模型——在下方「模型配置」填写模型名并保存即可（免重启）。</span>}
         </div>
       )}
-      <LlmSettingsCard health={health} onChanged={() => api.agentHealth().then(setHealth).catch(() => {})} />
+      {canConfigure && <LlmSettingsCard health={health} onChanged={() => api.agentHealth().then(setHealth).catch(() => {})} />}
       <div ref={scrollRef} className="chatbox">
         {s.msgs.length === 0 && (
           <div className="empty-tip" style={{ marginTop: 40 }}>

@@ -19,9 +19,9 @@ export default function UsersPage() {
   React.useEffect(() => { reload(); }, [reload]);
 
   // ---------- 新建用户 ----------
-  const [nu, setNu] = React.useState({ username: '', displayName: '', password: '', role: 'viewer' });
+  const [nu, setNu] = React.useState({ username: '', displayName: '', password: '', role: 'viewer', source: 'local' });
   const createUser = async () => {
-    try { await api.userCreate(nu); flash(`已创建用户 ${nu.username}`); setNu({ username: '', displayName: '', password: '', role: 'viewer' }); reload(); }
+    try { await api.userCreate(nu); flash(`已创建用户 ${nu.username}`); setNu({ username: '', displayName: '', password: '', role: 'viewer', source: 'local' }); reload(); }
     catch (e: any) { flash(`创建失败：${e.message}`); }
   };
 
@@ -95,7 +95,7 @@ export default function UsersPage() {
                     {data.roles.map((r: any) => <option key={r.id} value={r.id}>{r.label}</option>)}
                   </select>
                 </td>
-                <td>{u.enabled
+                <td>{u.source === 'ad' && !u.adApproved ? <span className="badge">未授权</span> : u.enabled
                   ? <span className="badge ok"><i className="bdot" />启用</span>
                   : <span className="badge"><i className="bdot" />禁用</span>}</td>
                 <td className="mono" style={{ color: 'var(--text-3)' }}>{u.lastLogin ? fmtTime(u.lastLogin) : '从未'}</td>
@@ -104,12 +104,17 @@ export default function UsersPage() {
                     onClick={() => act(() => api.userUpdate({ id: u.id, enabled: !u.enabled }), `${u.username} 已${u.enabled ? '禁用' : '启用'}`)}>
                     {u.enabled ? '禁用' : '启用'}
                   </button>
+                  {u.source === 'ad' && !u.adApproved && (
+                    <button className="btn" onClick={() => act(() => api.userUpdate({
+                      id: u.id, adApproved: true, enabled: true,
+                    }), `${u.username} 已授权`)}>授权登录</button>
+                  )}
                   {u.source === 'local' && (
                     <button className="btn" style={{ padding: '3px 9px', fontSize: 11.5, marginLeft: 6 }} onClick={() => resetPass(u)}>重置密码</button>
                   )}
                   {u.username !== 'admin' && (
                     <button className="btn" style={{ padding: '3px 9px', fontSize: 11.5, marginLeft: 6 }}
-                      onClick={() => { if (window.confirm(`删除用户 ${u.username}？（AD 账号删除后下次登录会自动重新入册）`)) act(() => api.userDelete(u.id), `已删除 ${u.username}`); }}>
+                      onClick={() => { if (window.confirm(`删除用户 ${u.username}？`)) act(() => api.userDelete(u.id), `已删除 ${u.username}`); }}>
                       删除
                     </button>
                   )}
@@ -119,18 +124,25 @@ export default function UsersPage() {
           </tbody>
         </table>
         <div className="sub-form">
+          <div className="field">
+            <label>账号类型</label>
+            <select value={nu.source} onChange={e => setNu({ ...nu, source: e.target.value, password: '' })}>
+              <option value="local">本地账号</option>
+              <option value="ad">AD 域账号</option>
+            </select>
+          </div>
           <div className="field" style={{ flex: 1, minWidth: 130 }}>
-            <label>用户名（小写字母数字 . _ @ -）</label>
+            <label>{nu.source === 'ad' ? '域账号短用户名' : '用户名'}</label>
             <input value={nu.username} onChange={e => setNu({ ...nu, username: e.target.value })} placeholder="zhangsan" />
           </div>
           <div className="field" style={{ flex: 1, minWidth: 110 }}>
             <label>显示名</label>
             <input value={nu.displayName} onChange={e => setNu({ ...nu, displayName: e.target.value })} placeholder="张三" />
           </div>
-          <div className="field" style={{ flex: 1, minWidth: 110 }}>
+          {nu.source === 'local' && <div className="field" style={{ flex: 1, minWidth: 110 }}>
             <label>初始密码（≥6 位）</label>
             <input type="password" value={nu.password} onChange={e => setNu({ ...nu, password: e.target.value })} />
-          </div>
+          </div>}
           <div className="field" style={{ minWidth: 110 }}>
             <label>角色</label>
             <select value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value })}>
@@ -138,8 +150,8 @@ export default function UsersPage() {
             </select>
           </div>
           <button className="btn primary" style={{ alignSelf: 'flex-end' }} onClick={createUser}
-            disabled={!nu.username || nu.password.length < 6}>新建本地用户</button>
-          <span className="hint">AD 账号无需建档——启用 AD 后域账号直接登录，自动按默认角色入册。</span>
+            disabled={!nu.username.trim() || (nu.source === 'local' && nu.password.length < 6)}>{nu.source === 'ad' ? '添加并授权域账号' : '新建本地用户'}</button>
+          <span className="hint">域账号须由管理员添加并分配角色，登录时使用自己的域密码。</span>
         </div>
       </div>
 
@@ -222,12 +234,6 @@ export default function UsersPage() {
               </div>
             </div>
             <div className="sub-form">
-              <div className="field" style={{ minWidth: 150 }}>
-                <label>AD 用户默认角色</label>
-                <select value={ad.defaultRole} onChange={e => setAdField('defaultRole', e.target.value)}>
-                  {data.roles.map((r: any) => <option key={r.id} value={r.id}>{r.label}</option>)}
-                </select>
-              </div>
               <div className="field" style={{ minWidth: 170 }}>
                 <label>允许新建本地账号</label>
                 <select value={ad.allowCreateLocal ? '1' : '0'} onChange={e => setAdField('allowCreateLocal', e.target.value === '1')}>
@@ -254,7 +260,7 @@ export default function UsersPage() {
             )}
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-3)' }}>
               认证方式：UPN bind（username@{ad.upnSuffix || '域后缀'}），无需服务账号；配置 Base DN 后会补全 AD 显示名/邮箱。
-              AD 用户首次登录自动入册为「{roleLabel(ad.defaultRole)}」，可在上表调整角色或禁用（禁用后 AD 验证通过也不放行）。
+              仅已授权且启用的域账号可以登录。已有域账号可在用户列表中授权、调整角色或禁用。
             </div>
           </>
         )}

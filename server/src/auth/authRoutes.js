@@ -47,19 +47,22 @@ export function mountAuth(app, store) {
     const { username = '', password = '' } = req.body || {};
     if (!username || !password) return res.status(400).json({ error: '请输入用户名与密码' });
     const ad = store.adConfig;
-    const u0 = store.findUser(username);
+    const login = String(username).trim().toLowerCase();
+    const [shortName, suffix, ...extra] = login.split('@');
+    const domainMatches = !extra.length && (suffix === undefined || suffix === String(ad.upnSuffix || '').trim().toLowerCase());
+    const u0 = store.findUser(login);
+    const domainUser = domainMatches ? store.findUser(shortName) : null;
     let user = null;
-    // 判定顺序：AD 用户（已入册 source=ad，或 AD 已启用且账号不存在/无密码）走 AD bind；
-    // 其余走本地 scrypt。AD 启用时本地同名账号仍可登录（source=local 优先本地）。
-    const useAd = ad.enabled && (!u0 || u0.source === 'ad');
-    if (useAd) {
-      const r = await adAuthenticate(ad, String(username).replace(/@.*$/, '') || username, password).catch(e => ({ ok: false, error: `AD 异常: ${e.message || e}` }));
-      if (!r.ok) { auditAuth(username, 'login-ad-fail', r.error); return res.status(401).json({ error: r.error }); }
-      user = store.upsertAdUser(String(username).replace(/@.*$/, '') || username, r.profile || {});
-      if (!user) return res.status(403).json({ error: '账号已在平台侧禁用' });
+    if (u0?.source !== 'local' && ad.enabled) {
+      if (!store.canLoginAd(domainUser)) {
+        return res.status(403).json({ error: '此域账号尚未获平台授权或已禁用' });
+      }
+      const r = await adAuthenticate(ad, shortName, password).catch(e => ({ ok: false, error: `AD 异常: ${e.message || e}` }));
+      if (!r.ok) { auditAuth(login, 'login-ad-fail', r.error); return res.status(401).json({ error: r.error }); }
+      user = store.recordAdLogin(shortName, r.profile || {});
+      if (!user) return res.status(403).json({ error: '此域账号尚未获平台授权或已禁用' });
       auditAuth(user.username, 'login-ad-ok');
     } else {
-      if (ad.enabled && !ad.allowCreateLocal && u0 == null) return res.status(403).json({ error: '平台仅允许 AD 账号登录' });
       const r = store.authenticateLocal(username, password);
       if (!r.ok) { auditAuth(username, 'login-local-fail', r.error); return res.status(401).json({ error: r.error }); }
       user = r.user;

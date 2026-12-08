@@ -13,20 +13,23 @@ import crypto from 'crypto';
 
 // 权限点全集（前端/后端 requirePerm 均以此为准；ticket.* 为工单系统预置）
 export const ALL_PERMS = [
+  { key: 'incident.dispatch', label: '告警认领与派单' },
+  { key: 'incident.handle', label: '处理已分配事件' },
+  { key: 'asset.checkout', label: '电脑终端领用与归还' },
   { key: 'asset.write',      label: '资产台账编辑' },
   { key: 'ops.exec',         label: '设备操作（跳板机）' },
   { key: 'event.ack',        label: '确认告警' },
   { key: 'link.review',      label: '拓扑链路审核' },
   { key: 'platform.config',  label: '平台配置（数据源/告警出口）' },
   { key: 'user.manage',      label: '用户与角色管理' },
-  { key: 'ticket.manage',    label: '工单管理（预留）' },
-  { key: 'ticket.handle',    label: '工单处理（预留）' },
+  { key: 'ticket.manage',    label: '指派与验收内部工单' },
+  { key: 'ticket.handle',    label: '处理指派给自己的工单' },
 ];
 export const PERM_KEYS = new Set(ALL_PERMS.map(p => p.key));
 
 const BUILTIN_ROLES = [
   { id: 'admin',    label: '管理员',   builtin: true, perms: ALL_PERMS.map(p => p.key) },
-  { id: 'operator', label: '运维员',   builtin: true, perms: ['asset.write', 'ops.exec', 'event.ack', 'link.review'] },
+  { id: 'operator', label: '运维员',   builtin: true, perms: ['asset.write', 'ops.exec', 'event.ack', 'link.review', 'ticket.handle'] },
   { id: 'viewer',   label: '只读用户', builtin: true, perms: [] },
 ];
 
@@ -74,7 +77,19 @@ export class UserStore {
     for (const br of BUILTIN_ROLES) {
       const cur = this.roles.find(r => r.id === br.id);
       if (!cur) this.roles.push({ ...br, perms: [...br.perms] });
-      else Object.assign(cur, { label: br.label, builtin: true, perms: br.id === 'admin' ? ALL_PERMS.map(p => p.key) : cur.perms.filter(k => PERM_KEYS.has(k)) });
+      else if (br.id === 'operator' && !cur.perms.includes('ticket.handle')) cur.perms.push('ticket.handle');
+      if (cur) Object.assign(cur, { label: br.label, builtin: true, perms: br.id === 'admin' ? ALL_PERMS.map(p => p.key) : cur.perms.filter(k => PERM_KEYS.has(k)) });
+    }
+    for (const [id, label, perms] of [
+      ['duty-operator', '值班人员', ['event.ack', 'incident.dispatch', 'ticket.handle']],
+      ['network-engineer', '网络工程师', ['link.review', 'incident.handle', 'ticket.handle']],
+      ['dba', '数据库管理员', ['incident.handle', 'ticket.handle']],
+      ['ops-supervisor', '运维主管', ['incident.dispatch', 'ticket.manage', 'ticket.handle']],
+      ['desktop-support', '桌面运维人员', ['asset.checkout', 'incident.handle', 'ticket.handle']],
+    ]) {
+      const existing = this.roles.find(role => role.id === id);
+      if (!existing) this.roles.push({ id, label, perms, builtin: true });
+      else if (existing.builtin) existing.perms = perms;
     }
     this.#persistRoles();
     this.adConfig = readJson(this.fAd, {
@@ -96,6 +111,9 @@ export class UserStore {
       console.log(`[auth] 已创建默认管理员 admin，初始密码: ${pw}${process.env.ITYW_ADMIN_PASS ? '（来自 ITYW_ADMIN_PASS）' : '（随机生成，请首次登录后立即修改）'}`);
     }
     this.#gcSessions();
+    for (const user of this.users) {
+      if (user.source === 'ad' && !this.canLoginAd(user)) this.destroyUserSessions(user.id);
+    }
   }
 
   #mkUser({ username, displayName = '', email = '', source = 'local', role = 'viewer' }) {
@@ -151,20 +169,15 @@ export class UserStore {
     return { ok: true, user: u };
   }
 
-  /** AD 认证成功/首登入册（source=ad，无密码哈希） */
-  upsertAdUser(username, { displayName = '', email = '' } = {}) {
-    let u = this.findUser(username);
-    if (!u) {
-      u = this.#mkUser({
-        username, displayName, email, source: 'ad',
-        role: PERM_KEYS.size && this.roleIds().includes(this.adConfig.defaultRole) ? this.adConfig.defaultRole : 'viewer',
-      });
-      this.users.push(u);
-    } else {
-      if (displayName) u.displayName = displayName;
-      if (email) u.email = email;
-    }
-    if (!u.enabled) return null; // AD 验证通过但平台侧已禁用 → 拒绝
+  canLoginAd(u) {
+    return this.adConfig.enabled && u?.source === 'ad' && u.enabled && u.adApproved === true;
+  }
+
+  recordAdLogin(username, { displayName = '', email = '' } = {}) {
+    const u = this.findUser(username);
+    if (!this.canLoginAd(u)) return null;
+    if (displayName) u.displayName = displayName;
+    if (email) u.email = email;
     u.lastLogin = Date.now(); u.failedAttempts = 0; u.lockedUntil = 0;
     u.updatedAt = Date.now();
     this.#persistUsers();
@@ -185,7 +198,7 @@ export class UserStore {
     if (!s) return null;
     if (s.expiresAt < Date.now()) { delete this.sessions[token]; this.#persistSessions(); return null; }
     const u = this.userById(s.userId);
-    if (!u || !u.enabled) { delete this.sessions[token]; this.#persistSessions(); return null; }
+    if (!u || !u.enabled || (u.source === 'ad' && !this.canLoginAd(u))) { delete this.sessions[token]; this.#persistSessions(); return null; }
     return { token, session: s, user: u };
   }
   destroySession(token) {
@@ -224,14 +237,17 @@ export class UserStore {
   }
 
   // ---------- 用户 CRUD（管理接口用） ----------
-  createUser({ username, password, displayName = '', role = 'viewer', email = '' }) {
+  createUser({ username, password, displayName = '', role = 'viewer', email = '', source = 'local' }) {
+    if (!['local', 'ad'].includes(source)) return { ok: false, error: '不支持的账号类型' };
     username = String(username || '').trim().toLowerCase();
     if (!/^[a-z0-9._@-]{2,64}$/.test(username)) return { ok: false, error: '用户名仅允许小写字母数字 . _ @ -（2-64 位）' };
+    if (source === 'ad' && username.includes('@')) return { ok: false, error: '请输入域账号短用户名' };
     if (this.findUser(username)) return { ok: false, error: '用户名已存在' };
     if (!this.roleIds().includes(role)) return { ok: false, error: '角色不存在' };
-    if (String(password || '').length < 6) return { ok: false, error: '密码至少 6 位' };
-    const u = this.#mkUser({ username, displayName, email, source: 'local', role });
-    u.passwordHash = hashPassword(password);
+    if (source === 'local' && String(password || '').length < 6) return { ok: false, error: '密码至少 6 位' };
+    const u = this.#mkUser({ username, displayName, email, source, role });
+    if (source === 'ad') u.adApproved = true;
+    else u.passwordHash = hashPassword(password);
     this.users.push(u);
     this.#persistUsers();
     return { ok: true, user: this.publicUser(u) };
@@ -239,7 +255,8 @@ export class UserStore {
   updateUser(id, patch) {
     const u = this.userById(id);
     if (!u) return { ok: false, error: '用户不存在' };
-    const { displayName, email, role, enabled } = patch || {};
+    const { displayName, email, role, enabled, adApproved } = patch || {};
+    if (role !== undefined && !this.roleIds().includes(role)) return { ok: false, error: '角色不存在' };
     if (displayName !== undefined) u.displayName = String(displayName);
     if (email !== undefined) u.email = String(email);
     if (role !== undefined) {
@@ -252,6 +269,10 @@ export class UserStore {
       if (u.username === 'admin' && !enabled) return { ok: false, error: '默认 admin 不可禁用' };
       u.enabled = !!enabled;
       if (!u.enabled) this.destroyUserSessions(u.id);
+    }
+    if (u.source === 'ad' && typeof adApproved === 'boolean') {
+      u.adApproved = adApproved;
+      this.destroyUserSessions(u.id);
     }
     u.updatedAt = Date.now();
     this.#persistUsers();
