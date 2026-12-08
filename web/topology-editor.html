@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手绘拓扑编辑器</title>
+<style>
+:root{color-scheme:light;--ink:#16273b;--sub:#4d6278;--blue:#2458c6;--border:#c7d5e5;--paper:#f2f6fb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px "Microsoft YaHei UI",system-ui,sans-serif}
+header,main{padding:12px;width:100%;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}h2{font-size:15px;margin:0 0 12px}a{color:var(--blue)}
+.layout{display:grid;grid-template-columns:205px minmax(0,1fr) 250px;gap:12px}
+.layout.readonly{grid-template-columns:minmax(0,1fr) 250px}.layout.readonly .palette{display:none}.layout.readonly .device{cursor:pointer}.panel,.viewport{background:white;border:1px solid var(--border);border-radius:9px;min-width:0}.panel{padding:12px}
+input,button,select{font:inherit;color:inherit;padding:7px 8px;border:1px solid var(--border);background:white;border-radius:5px;max-width:100%}
+button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.primary{background:var(--blue);color:white;border-color:var(--blue)}.device-list{max-height:580px;overflow:auto;margin-top:10px}
+.device-list button{display:block;width:100%;text-align:left;margin-bottom:5px;overflow-wrap:anywhere}
+.viewport{overflow:auto;height:max(560px,calc(100dvh - 150px))}.canvas{position:relative;width:2800px;height:1800px;background:radial-gradient(#ccd9e8 1px,transparent 1px) 0 0/20px 20px}
+.canvas canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.device{position:absolute;width:152px;min-height:84px;padding:3px 0;background:transparent;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:move;text-align:center}
+.device img,.device .device-symbol{width:58px;height:46px;object-fit:contain;pointer-events:none}
+.branch-toggle{position:absolute;z-index:2;padding:2px 5px;min-width:24px;border-color:#9ab4d4;background:white;color:var(--blue);font-size:11px;line-height:1.2;white-space:nowrap}.branch-toggle[aria-expanded=false]{background:var(--blue);color:white}.device-symbol{display:grid;place-items:center;color:var(--sub)}
+.layout.expanded{grid-template-columns:minmax(0,1fr)}.layout.expanded .panel{display:none}.device[aria-pressed=true] img,.device[aria-pressed=true] .device-symbol{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}.device[aria-pressed=true] .device-label{color:var(--blue);text-decoration:underline}
+.device span{overflow-wrap:anywhere;font-size:12px;line-height:1.25}
+.device small{display:block;color:var(--sub)}
+
+[hidden]{display:none!important}label{display:grid;gap:4px;margin-bottom:8px}p{color:var(--sub)}.links{max-height:285px;overflow:auto}.link{border-top:1px solid var(--border);padding:8px 0;overflow-wrap:anywhere}.link button{margin-top:4px}
+@media(max-width:1000px){.layout{grid-template-columns:200px minmax(0,1fr)}.inspector{grid-column:1/-1}}
+@media(max-width:620px){.layout,.layout.readonly{grid-template-columns:1fr}.device-list{max-height:180px}.viewport{height:470px}}
+</style></head>
+<body>
+<header><h1 id="pageTitle">已发布拓扑</h1><div><a id="editLink" href="./topology-editor.html" target="_blank" rel="noopener" hidden>编辑拓扑</a> <a href="./topology-preview.html">查看逐层钻取</a></div></header>
+<main>
+<p id="status" role="status">正在读取设备…</p>
+<div id="arrange" hidden style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">
+<button id="expandCanvas" type="button" aria-pressed="false">扩大画布视野</button>
+<label style="display:flex;margin:0;align-items:center"><input id="snap" type="checkbox" checked>网格吸附</label>
+<button id="selectAll" type="button" disabled>全选设备</button>
+<button type="button" data-align="left" disabled>左对齐</button>
+<button type="button" data-align="right" disabled>右对齐</button>
+<button type="button" data-align="top" disabled>顶部对齐</button>
+<button type="button" data-align="bottom" disabled>底部对齐</button>
+<span id="selectionInfo">按住 Shift 点选设备可多选</span>
+</div>
+<div id="layout" class="layout readonly" hidden>
+<section class="panel palette"><h2>纳管设备</h2><div><button id="syncDevices" type="button">同步 Zabbix 设备</button></div><p id="deviceStatus" role="status"></p><input id="search" type="search" placeholder="搜索设备名或管理 IP" aria-label="搜索设备"><div id="pool" class="device-list"></div></section>
+<section class="viewport" aria-label="拓扑画布"><div id="stage" class="canvas"><canvas width="2800" height="1800"></canvas></div></section>
+<aside class="panel inspector">
+<h2>设备与连线</h2><p id="selected">点击画布设备查看详情</p><button id="remove" type="button" hidden>移出画布</button>
+<label id="iconField" hidden>设备图标<select id="iconType"><option value="">自动识别</option><option value="switch">接入交换机</option><option value="core">核心／汇聚交换机</option><option value="firewall">防火墙</option><option value="behavior">上网行为管理</option><option value="controller">无线控制器</option><option value="ap">无线 AP</option></select></label>
+<form id="connect">
+<label>连接到<select id="target" required></select></label>
+<label>本端接口<input id="portA" list="portsA" required><datalist id="portsA"></datalist></label>
+<label>对端接口<input id="portB" list="portsB" required><datalist id="portsB"></datalist></label>
+<label>关系<select id="relation"><option>上联</option><option>同层互联</option><option>旁挂</option><option>串联</option></select></label>
+<button class="primary">添加连线</button>
+</form>
+<p id="hint"></p>
+<div id="links" class="links"></div>
+<button id="save" class="primary" type="button" hidden>发布给所有用户</button>
+<button id="reloadPublished" type="button" hidden>重新载入已发布版本</button>
+</aside>
+</div>
+</main>
+<script type="module" src="./topology-editor.js"></script>
+</body></html>
