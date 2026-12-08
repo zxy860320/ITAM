@@ -71,7 +71,23 @@ export class TicketStore {
     return { ok: true, ticket: t };
   }
 
+  get assignments() { return this.data.assignments || []; }
+
+  saveAssignment(ticket) {
+    const assignments = this.assignments;
+    const next = {
+      ...this.data,
+      assignments: assignments.some(item => item.id === ticket.id)
+        ? assignments.map(item => item.id === ticket.id ? ticket : item)
+        : [...assignments, ticket],
+    };
+    writeJson(this.file, next);
+    this.data = next;
+    return ticket;
+  }
+
   get(id) { return this.data.tickets.find(t => t.id === id) || null; }
+  getByNumber(no) { return this.data.tickets.find(t => t.no === no) || null; }
   getByToken(token) { return token ? this.data.tickets.find(t => t.confirmToken === token) || null : null; }
 
   /** 列表：status 过滤 + q 模糊（单号/标题/确认人），按创建时间倒序分页 */

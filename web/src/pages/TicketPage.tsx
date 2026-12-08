@@ -1,5 +1,6 @@
 import React from 'react';
 import { api } from '../api';
+import AssignedTickets from './AssignedTickets';
 
 // ============================================================
 // 个人工作台 · 工单
@@ -14,9 +15,21 @@ const fmt = (ts: number | null) => ts ? new Date(ts).toLocaleString('zh-CN', { m
 
 const EMPTY_FORM = { title: '', content: '', priority: 'normal', cname: '', cemail: '', cphone: '' };
 
-export default function TicketPage() {
+export default function TicketPage({ auth }: { auth: { perms: string[]; user: { id: string; role: string } } }) {
+  const [view, setView] = React.useState<'mail' | 'assigned'>('mail');
+  const canAccess = auth.perms.some(perm => perm === 'ticket.manage' || perm === 'ticket.handle');
+  return <>
+    {canAccess && <div className="toolbar"><div className="seg" role="group" aria-label="工单类型">
+      <button className={view === 'mail' ? 'on' : ''} aria-pressed={view === 'mail'} onClick={() => setView('mail')}>用户邮件确认</button>
+      <button className={view === 'assigned' ? 'on' : ''} aria-pressed={view === 'assigned'} onClick={() => setView('assigned')}>内部指派</button>
+    </div></div>}
+    {canAccess && view === 'assigned' ? <AssignedTickets auth={auth} /> : <MailTickets />}
+  </>;
+}
+
+function MailTickets() {
   const [tab, setTab] = React.useState<'all' | 'pending' | 'confirmed' | 'cancelled'>('all');
-  const [q, setQ] = React.useState('');
+  const [q, setQ] = React.useState(() => new URLSearchParams(location.hash.split('?')[1]).get('q') || '');
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<any>(null);
   const [form, setForm] = React.useState({ ...EMPTY_FORM });
@@ -177,7 +190,7 @@ export default function TicketPage() {
 
       {/* 详情弹层 */}
       {detail && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           onClick={() => setDetail(null)}>
           <div className="card" style={{ width: 620, maxWidth: '92vw', maxHeight: '82vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="card-title">

@@ -54,6 +54,8 @@ function ticketMail({ base, t, consoleLabel }) {
   return { subject: `[工单确认] ${t.no} ${t.title}`, text, html };
 }
 
+import { randomUUID } from 'node:crypto';
+
 export function mountTickets(app, { store, notifier, userStore, consoleUrlOf }) {
   const audit = (by, action, detail = '') => {
     console.log(`[ticket-audit] ${new Date().toISOString()} ${by || '-'} ${action}${detail ? ': ' + detail : ''}`);
@@ -72,6 +74,80 @@ export function mountTickets(app, { store, notifier, userStore, consoleUrlOf }) 
       return { ok: false, error: String(e.message || e).slice(0, 300) };
     }
   };
+
+  const manages = user => userStore.hasPerm(user, 'ticket.manage');
+  const handles = user => userStore.hasPerm(user, 'ticket.handle');
+  const canAssign = (user, ticket) => manages(user) && (ticket.createdBy === user.id || user.role === 'admin');
+  const eligible = user => user.enabled && handles(user) &&
+    (user.source !== 'ad' || userStore.canLoginAd(user));
+  const displayName = user => user.displayName || user.username;
+  const readText = (input, max) => typeof input === 'string' ? input.trim().slice(0, max) : '';
+
+  app.get('/api/ticket-assignments', (req, res) => {
+    const user = req.auth.user;
+    const manage = manages(user);
+    const handle = handles(user);
+    if (!manage && !handle) return res.status(403).json({ error: '无内部工单权限' });
+    const data = store.assignments.filter(ticket => canAssign(user, ticket) ||
+      (handle && ticket.assignee === user.id)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const people = manage ? userStore.users.filter(eligible).map(person => ({
+      id: person.id, name: displayName(person),
+    })) : [];
+    res.json({ data, people, canManage: manage });
+  });
+
+  app.post('/api/ticket-assignments', (req, res) => {
+    const user = req.auth.user;
+    if (!manages(user)) return res.status(403).json({ error: '无派单权限' });
+    const { title, content, assignee } = req.body || {};
+    const person = userStore.userById(assignee);
+    const subject = readText(title, 200);
+    const detail = readText(content, 5000);
+    if (!subject || !detail || !person || !eligible(person)) {
+      return res.status(400).json({ error: '请填写标题、任务说明并选择有处理权限的负责人' });
+    }
+    const now = Date.now();
+    const ticket = store.saveAssignment({
+      id: randomUUID(), title: subject, content: detail, assignee: person.id,
+      assigneeName: displayName(person), createdBy: user.id, createdByName: displayName(user),
+      status: 'assigned', createdAt: now, updatedAt: now,
+      history: [{ action: 'assign', at: now, by: displayName(user), note: displayName(person) }],
+    });
+    res.status(201).json(ticket);
+  });
+
+  app.post('/api/ticket-assignments/:id/update', (req, res) => {
+    const user = req.auth.user;
+    const ticket = store.assignments.find(item => item.id === req.params.id);
+    if (!ticket) return res.status(404).json({ error: '内部工单不存在' });
+    const manage = canAssign(user, ticket);
+    const owner = handles(user) && ticket.assignee === user.id;
+    if (!manage && !owner) return res.status(404).json({ error: '内部工单不存在' });
+
+    const { action, note, assignee } = req.body || {};
+    const message = readText(note, 5000);
+    const now = Date.now();
+    const next = { ...ticket, updatedAt: now };
+    let historyNote = message;
+    if (action === 'start' && owner && ticket.status === 'assigned') next.status = 'working';
+    else if (action === 'submit' && owner && ticket.status === 'working' && message) next.status = 'review';
+    else if (action === 'close' && manage && ticket.status === 'review') next.status = 'closed';
+    else if (action === 'return' && manage && ticket.status === 'review' && message) next.status = 'working';
+    else if (action === 'assign' && manage && ['assigned', 'working'].includes(ticket.status)) {
+      const person = userStore.userById(assignee);
+      if (!person || !eligible(person) || person.id === ticket.assignee) {
+        return res.status(400).json({ error: '请选择另一位有处理权限的负责人' });
+      }
+      next.assignee = person.id;
+      next.assigneeName = displayName(person);
+      next.status = 'assigned';
+      historyNote = next.assigneeName;
+    } else {
+      return res.status(409).json({ error: '当前状态或权限不允许此操作，请检查处理结果或退回说明' });
+    }
+    next.history = [...ticket.history, { action, at: now, by: displayName(user), note: historyNote }];
+    res.json(store.saveAssignment(next));
+  });
 
   // ---------- 登录态（全站门禁已保证；工作台对个人开放） ----------
   app.get('/api/tickets', (req, res) => {
