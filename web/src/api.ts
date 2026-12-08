@@ -21,6 +21,8 @@ async function post<T = any>(path: string, body?: any): Promise<T> {
   return r.json();
 }
 export const api = {
+  publishedTopology: () => get('/published-topology'),
+  publishTopology: (body: unknown) => post('/published-topology', body),
   // 认证：全站门禁（大屏 /api/summary、/api/dashboard 匿名可读，其余需登录）
   me: () => get('/auth/me'),
   login: (username: string, password: string) => post('/auth/login', { username, password }),
@@ -40,6 +42,15 @@ export const api = {
   // 工单（个人工作台）：录入→邮件给确认人→确认→结束；确认端点免登录（token 承载能力）
   tickets: (qs: Record<string, any> = {}) =>
     get('/tickets?' + new URLSearchParams(Object.entries(qs).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]))),
+  monitorHealth: () => get('/monitor-health'),
+  incidents: () => get('/incidents'),
+  incidentClaim: (eventId: string) => post('/incidents/claim', { eventId }),
+  incidentUpdate: (id: string, body: { action: string; assignee?: string; note?: string }) =>
+    post('/incidents/' + encodeURIComponent(id) + '/update', body),
+  ticketAssignments: () => get('/ticket-assignments'),
+  ticketAssignmentCreate: (body: { title: string; content: string; assignee: string }) => post('/ticket-assignments', body),
+  ticketAssignmentUpdate: (id: string, body: { action: string; note: string; assignee: string }) =>
+    post('/ticket-assignments/' + encodeURIComponent(id) + '/update', body),
   ticketCreate: (body: any) => post('/tickets/create', body),
   ticketResend: (id: string) => post('/tickets/resend', { id }),
   ticketCancel: (id: string) => post('/tickets/cancel', { id }),
@@ -89,6 +100,7 @@ export const api = {
   assets: (qs: Record<string, any>) =>
     get('/assets?' + new URLSearchParams(Object.entries(qs).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]))),
   asset: (id: string) => get(`/assets/${id}`),
+  assetCheckout: (body: { id: string; action: 'checkout' | 'return'; owner?: string; ticketNo?: string }) => post('/assets/checkout', body),
   assetSave: (body: any) => post('/assets/save', body),
   assetDelete: (id: string) => post('/assets/delete', { id }),
   assetCredDelete: (assetId: string, credId: string) => post('/assets/cred/delete', { assetId, credId }),
@@ -100,6 +112,9 @@ export const api = {
   agentLlmSettings: () => get('/agent/llm-settings'),
   agentLlmSave: (d: { base_url: string; api_key: string; model: string }) => post('/agent/llm-settings', d),
   agentLlmTest: (d: { base_url?: string; api_key?: string; model?: string }) => post('/agent/llm-test', d),
+  // 告警 AI 诊断（server 组装真实上下文 → agent /diagnose；按 eventid 缓存）
+  aiDiagGet: (eventid: string) => get(`/ai/diagnosis/${eventid}`),
+  aiDiagRun: (eventid: string, force = false) => post('/ai/diagnose', { eventid, force }),
 };
 
 /** 与 agent 服务通信的 SSE（POST /api/agent/chat，逐事件回调）。返回 abort 函数。 */

@@ -15,6 +15,7 @@
   AGENT_DB=data/checkpoints.db
   界面「AI 助手 → 模型配置」保存的设置存 data/llm_settings.json，优先于 .env，改后免重启。
 """
+import asyncio
 import json
 import os
 import time
@@ -91,9 +92,25 @@ def llm_ready() -> bool:
     return bool(llm_cfg()["model"])
 
 
+def _no_proxy_clients(timeout: float):
+    """httpx 同步/异步客户端，trust_env=False。
+
+    开发机上进程常继承系统/沙箱的 HTTP_PROXY、HTTPS_PROXY（如 127.0.0.1:xxxx），
+    httpx 默认 trust_env=True 会把对内网 LLM 网关的请求丢给该代理，
+    被代理拒绝时表现为 openai.PermissionDeniedError: Error code 403。
+    内网端点直连即可；确需走代理时设环境变量 LLM_USE_ENV_PROXY=1 恢复默认行为。
+    """
+    import httpx
+    kw = {"timeout": timeout}
+    if os.environ.get("LLM_USE_ENV_PROXY") != "1":
+        kw["trust_env"] = False
+    return httpx.Client(**kw), httpx.AsyncClient(**kw)
+
+
 def llm(cfg: dict | None = None):
     c = cfg or llm_cfg()
     from langchain_openai import ChatOpenAI
+    sc, ac = _no_proxy_clients(120)
     return ChatOpenAI(
         model=c["model"],
         api_key=c["api_key"] or "unused",
@@ -101,6 +118,8 @@ def llm(cfg: dict | None = None):
         temperature=0.2,
         streaming=True,
         timeout=120,
+        http_client=sc,
+        http_async_client=ac,
     )
 
 
@@ -188,13 +207,28 @@ async def llm_test(req: Request):
     if not model:
         return {"ok": False, "error": "模型名为空：请填写 LiteLLM/Ollama 里注册的名（如 general）"}
     try:
-        from openai import OpenAI
-        client = OpenAI(base_url=base_url or "https://api.openai.com/v1",
-                        api_key=api_key or "unused", timeout=30)
-        r = client.chat.completions.create(model=model, max_tokens=1,
-                                           messages=[{"role": "user", "content": "hi"}])
+        from openai import AsyncOpenAI
+        timeout = 30
+        sync_http, async_http = _no_proxy_clients(timeout)
+        sync_http.close()
+        async with async_http, AsyncOpenAI(
+            base_url=base_url or "https://api.openai.com/v1",
+            api_key=api_key or "unused",
+            timeout=timeout,
+            max_retries=0,
+            http_client=async_http,
+        ) as client:
+            r = await asyncio.wait_for(
+                client.chat.completions.create(
+                    model=model, max_tokens=1,
+                    messages=[{"role": "user", "content": "hi"}],
+                ),
+                timeout=timeout,
+            )
         return {"ok": True, "model": model, "base_url": base_url,
                 "reply_id": getattr(r, "id", "")[:24]}
+    except TimeoutError:
+        return {"ok": False, "error": "模型端点在 30 秒内未返回测试结果"}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
 
@@ -271,6 +305,77 @@ async def chat(req: Request):
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------- 告警 AI 诊断（非流式，供 server /api/ai/diagnose 调用） ----------
+# 上下文由 server 从真实监控数据组装（告警+设备现值+同设备近期事件）。
+# 红线：结论与依据只能来自上下文；信息不足如实说不足，绝不编造。
+
+DIAG_SYS = """你是 ITYW IT 运维平台的告警诊断引擎。用户会给你一份告警上下文 JSON（来自真实监控数据）。
+规则（必须遵守）：
+1. 只依据上下文中的事实推理。上下文没有的设备、数字、时间一律不得出现；信息不足以判断根因时，在结论里如实说明"信息不足"并指出还需要什么数据。
+2. 输出严格为一个 JSON 对象，不要输出任何其他文字、解释或 markdown 代码块：
+{"conclusion":"一句话定性结论（≤60字，说清是什么问题、影响什么）","evidence":["依据1（引用上下文中的具体事实）","依据2"],"suggestion":["处理步骤1","处理步骤2"],"confidence":"高|中|低"}
+3. evidence 每条必须对应上下文里真实存在的事实（告警消息、设备现值、时间、近期事件），不得虚构。
+4. suggestion 给可执行的排查/处理步骤，按"先轻后重"排序；需要变更审批、重启设备、割接等高风险操作时必须单独标注"（需变更审批）"。
+5. 上下文标注 noise（哨兵值，如传感器不可读 255）时，如实说明这是采集问题而非真实故障，避免误导处理。
+6. status=resolved 表示该告警已恢复（历史告警）：结论定性当时发生了什么，suggestion 给复发观察与预防建议。
+7. 全程使用简体中文。"""
+
+
+def _parse_diag(text: str) -> dict | None:
+    """稳健解析模型输出：直接 loads 失败时截取首个 {...} 再试；再失败返回 None。"""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.strip("`").removeprefix("json").strip()
+    try:
+        d = json.loads(t)
+    except Exception:
+        s, e = t.find("{"), t.rfind("}")
+        if s < 0 or e <= s:
+            return None
+        try:
+            d = json.loads(t[s:e + 1])
+        except Exception:
+            return None
+    if not isinstance(d, dict) or not str(d.get("conclusion") or "").strip():
+        return None
+    ev = d.get("evidence")
+    sg = d.get("suggestion")
+    return {
+        "conclusion": str(d["conclusion"])[:300],
+        "evidence": [str(x)[:200] for x in ev if str(x).strip()][:8] if isinstance(ev, list) else [],
+        "suggestion": [str(x)[:200] for x in sg if str(x).strip()][:8] if isinstance(sg, list) else [],
+        "confidence": d.get("confidence") if d.get("confidence") in ("高", "中", "低") else "中",
+    }
+
+
+@app.post("/diagnose")
+async def diagnose(req: Request):
+    body = await req.json()
+    context = body.get("context")
+    if not isinstance(context, dict):
+        return JSONResponse({"ok": False, "error": "context 必须为对象"}, status_code=400)
+    if not llm_ready():
+        return JSONResponse({"ok": False, "error": "模型未配置：在「AI 助手 → 模型配置」保存后再试"}, status_code=503)
+    c = llm_cfg()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    user_msg = f"[当前时间 {now}]\n告警上下文 JSON：\n{json.dumps(context, ensure_ascii=False)}"
+    try:
+        # 诊断走单次补全（不进 agent 工具循环）：上下文已由 server 备齐，无需再查工具
+        r = await llm(c).ainvoke([{"role": "system", "content": DIAG_SYS},
+                                  {"role": "user", "content": user_msg}])
+        text = r.content if isinstance(r.content, str) else \
+            "".join(b.get("text", "") for b in r.content if isinstance(b, dict))
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}, status_code=502)
+    d = _parse_diag(text or "")
+    if d is None:
+        # 模型没按 JSON 输出：不猜内容，原文降级为结论展示（如实标注）
+        return {"ok": True, "diagnosis": {"conclusion": (text or "").strip()[:500] or "模型未返回内容",
+                                          "evidence": [], "suggestion": [], "confidence": "低"},
+               "model": c["model"], "parse": "fallback"}
+    return {"ok": True, "diagnosis": d, "model": c["model"], "parse": "json"}
 
 
 @app.post("/reset")
