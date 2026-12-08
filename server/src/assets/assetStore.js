@@ -92,27 +92,34 @@ export class AssetStore {
       credCount: (a.creds || []).length,
       createdAt: a.createdAt, updatedAt: a.updatedAt,
     };
-    if (full) v.creds = (a.creds || []).map(c => this.#credMeta(c));
+    if (full) {
+      v.creds = (a.creds || []).map(c => this.#credMeta(c));
+      v.checkoutHistory = a.checkoutHistory || [];
+    }
     return v;
   }
 
   stats() {
     const byType = {};
+    const byStatus = {};
     let creds = 0;
     for (const a of this.assets) {
       byType[a.type] = (byType[a.type] || 0) + 1;
+      const status = a.status || "inuse";
+      byStatus[status] = (byStatus[status] || 0) + 1;
       creds += (a.creds || []).length;
     }
-    return { total: this.assets.length, creds, byType, types: ASSET_TYPES };
+    return { total: this.assets.length, creds, byType, byStatus, types: ASSET_TYPES };
   }
 
-  list({ type, q, sort, dir, page = 1, size = 20 } = {}) {
+  list({ type, status, q, sort, dir, page = 1, size = 20 } = {}) {
     let out = this.assets;
     if (type) out = out.filter(a => a.type === type);
+    if (status) out = out.filter(a => (a.status || "inuse") === status);
     if (q) {
       const s = String(q).toLowerCase();
       out = out.filter(a =>
-        (a.name || '').toLowerCase().includes(s) || (a.ip || '').includes(s) ||
+        String(a.id).toLowerCase().includes(s) || (a.name || '').toLowerCase().includes(s) || (a.ip || '').includes(s) ||
         (a.model || '').toLowerCase().includes(s) || (a.owner || '').toLowerCase().includes(s) ||
         (a.sn || '').toLowerCase().includes(s) || (a.location || '').includes(s));
     }
@@ -192,6 +199,36 @@ export class AssetStore {
     return { ok: true, id: a.id };
   }
 
+  checkout({ id, action, owner, ticketNo }, actor) {
+    const asset = this.assets.find(item => item.id === id && item.type === 'pc');
+    if (!asset) return { error: '电脑终端不存在' };
+    const nextOwner = typeof owner === 'string' ? owner.trim() : '';
+    const status = asset.status || 'inuse';
+    if (action === 'checkout') {
+      if (status !== 'spare') return { error: '只能领用闲置终端' };
+      if (!nextOwner) return { error: '请填写领用人' };
+    } else if (action === 'return') {
+      if (status !== 'inuse') return { error: '只能归还使用中的终端' };
+    } else {
+      return { error: '不支持的资产操作' };
+    }
+    const at = Date.now();
+    const original = { ...asset };
+    asset.checkoutHistory = [...(asset.checkoutHistory || []), {
+      action, at, actor, ticketNo: ticketNo || '', owner: action === 'checkout' ? nextOwner : asset.owner || '',
+    }];
+    asset.owner = action === 'checkout' ? nextOwner : '';
+    asset.status = action === 'checkout' ? 'inuse' : 'spare';
+    asset.updatedAt = at;
+    try {
+      this.#persist();
+    } catch (error) {
+      this.assets[this.assets.indexOf(asset)] = original;
+      throw error;
+    }
+    return { ok: true, asset: this.#view(asset, true) };
+  }
+
   remove(id) {
     const i = this.assets.findIndex(x => x.id === id);
     if (i < 0) return { error: '资产不存在' };
@@ -258,9 +295,10 @@ export class AssetStore {
   mcpList({ type, q } = {}) {
     let out = this.assets;
     if (type) out = out.filter(a => a.type === type);
+    if (status) out = out.filter(a => (a.status || "inuse") === status);
     if (q) {
       const s = String(q).toLowerCase();
-      out = out.filter(a => (a.name || '').toLowerCase().includes(s) || (a.ip || '').includes(s) || (a.owner || '').toLowerCase().includes(s));
+      out = out.filter(a => String(a.id).toLowerCase().includes(s) || (a.name || '').toLowerCase().includes(s) || (a.ip || '').includes(s) || (a.owner || '').toLowerCase().includes(s));
     }
     return out.slice(0, 50).map(a => ({
       id: a.id, type: a.type, typeLabel: TYPE_LABEL[a.type] || a.type,
