@@ -319,6 +319,9 @@ export class Notifier {
       const openNew = {};           // 本轮活动全集（重写）
       const trig = [], rec = [];
       for (const e of events) {
+        // Zabbix 已发恢复事件（status=resolved）→ 不算活动；
+        // 若上轮还按活动记账，本轮立即发恢复通知（不必等它退出 recent 窗口）。
+        if (e.status === 'resolved') continue;
         const id = String(e.eventid);
         openNew[id] = { severity: e.severity, message: e.message, clock: e.clock, domain: e.domain };
         // 上轮不在活动集且从未通知过恢复 → 视为新告警；

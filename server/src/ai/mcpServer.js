@@ -32,13 +32,13 @@ const TOOL_DEFS = [
   },
   {
     name: 'query_events',
-    description: '查询告警事件。domain 可选 server/network/wlan/database/service；severity 可选 critical/severe/warning/info；status 可选 active/acked/resolved。返回按时间倒序。',
+    description: '查询告警事件。domain 可选 server/network/wlan/database/service；severity 可选 critical/severe/warning/info；status 可选 active/acked/resolved/all（默认只返回未恢复的活动告警，resolved=已恢复的历史告警，all=全量）。返回按时间倒序。',
     inputSchema: {
       type: 'object',
       properties: {
         domain: { type: 'string', enum: ['server', 'network', 'wlan', 'database', 'service'] },
         severity: { type: 'string', enum: ['critical', 'severe', 'warning', 'info'] },
-        status: { type: 'string', enum: ['active', 'acked', 'resolved'], description: '默认 active' },
+        status: { type: 'string', enum: ['active', 'acked', 'resolved', 'all'], description: '默认活动告警（不含已恢复）' },
         limit: { type: 'number', description: '最多返回条数，默认 20，上限 100' },
       },
     },
@@ -139,7 +139,8 @@ export function mountMcp(app, { collector, dbmp, ops, assets }) {
     query_events(a) {
       if (!collector.dataset) throw new Error('采集器尚未完成首轮采集');
       let evs = [...collector.data.events];
-      if (a.status) evs = evs.filter(e => e.status === a.status); else evs = evs.filter(e => e.status !== 'resolved');
+      if (a.status === 'all') { /* 全量：含已恢复（历史） */ }
+      else if (a.status) evs = evs.filter(e => e.status === a.status); else evs = evs.filter(e => e.status !== 'resolved');
       if (a.severity) evs = evs.filter(e => e.severity === a.severity);
       const dq = a.domain || '';
       if (dq === 'wlan' || dq === 'network') {

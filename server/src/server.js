@@ -14,6 +14,8 @@ import { mountAssets } from './assets/assetRoutes.js';
 import { UserStore } from './auth/userStore.js';
 import { mountAuth, requirePerm } from './auth/authRoutes.js';
 import { TicketStore } from './tickets/ticketStore.js';
+import { mountPublishedTopology } from './publishedTopology.js';
+import { mountIncidents } from './tickets/incidentRoutes.js';
 import { mountTickets } from './tickets/ticketRoutes.js';
 
 const PORT = process.env.PORT || 8787;
@@ -82,11 +84,14 @@ const canAck = requirePerm(userStore, 'event.ack');
 const canAssetWrite = requirePerm(userStore, 'asset.write');
 const canOpsExec = requirePerm(userStore, 'ops.exec');
 const canPlatformCfg = requirePerm(userStore, 'platform.config');
+mountPublishedTopology(app, { dataDir: DATA_DIR_EARLY, canPublish: canPlatformCfg });
 
 // ---------- 工单（个人工作台）：录入→邮件给确认人→确认→结束 ----------
 // 邮件走全局「邮件服务」配置（系统管理维护）；确认链接域名优先 notify.json 的 consoleUrl。
 const ticketStore = new TicketStore(DATA_DIR_EARLY);
 mountTickets(app, { store: ticketStore, notifier, userStore, consoleUrlOf: () => notifier.cfg.consoleUrl });
+
+const incidentWorkflow = mountIncidents(app, { dataDir: DATA_DIR_EARLY, collector, userStore });
 
 const guard = (req, res, next) => {
   if (!collector.dataset) return res.status(503).json({ error: 'collector syncing, retry' });
@@ -94,6 +99,13 @@ const guard = (req, res, next) => {
 };
 
 // ---------- 总览 / 大屏 ----------
+app.get('/api/monitor-health', (req, res) => {
+  res.json({
+    zabbix: { enabled: collector.mode === 'zabbix', lastSuccess: collector.lastSync, failed: !!collector.lastError },
+    dbmp: { enabled: DBMP.enabled, lastSuccess: dbmp.lastSync, failed: !!dbmp.lastError },
+  });
+});
+
 app.get('/api/summary', guard, (req, res) => {
   const ds = mergedData();
   res.json({
@@ -115,7 +127,7 @@ app.get('/api/dashboard', guard, (req, res) => {
     },
     topProblems: topProblems(ds, 10),
     eventTrend: eventTrend(ds, 24),
-    recent: [...ds.events].sort((a, b) => b.clock - a.clock).slice(0, 15),
+    recent: [...ds.events].filter(e => e.status !== 'resolved').sort((a, b) => b.clock - a.clock).slice(0, 15),
     topCpu: [...ds.hosts].filter(h => h.status === 'on' && h.cpu != null).sort((a, b) => b.cpu - a.cpu).slice(0, 8)
       .map(h => ({ name: h.name, domain: h.domain, cpu: h.cpu, mem: h.mem })),
     topRt: [...ds.services].filter(s => s.status === 'up' && s.rt).sort((a, b) => b.rt - a.rt).slice(0, 8)
@@ -275,23 +287,38 @@ function mockSeries(ent, range, till, iface, dev, mnt) {
 }
 
 // ---------- 告警 ----------
+// 口径：Zabbix 已发恢复事件(r_eventid)的 problem = 已恢复（历史）告警，默认不进活动列表；
+// status=resolved 专查历史，status=all 全量。持续未恢复的告警无论存在多久都算活动（不按时长推断）。
 app.get('/api/events', guard, (req, res) => {
   const ds = collector.data;
   let evs = [...ds.events];
   if (req.query.severity) evs = evs.filter(e => e.severity === req.query.severity);
-  if (req.query.status) evs = evs.filter(e => e.status === req.query.status);
+  if (req.query.status === 'ongoing') evs = evs.filter(e => e.status !== 'resolved');
+  else if (req.query.status === 'all') { /* 全量：含历史 */ }
+  else if (req.query.status) evs = evs.filter(e => e.status === req.query.status);
+  else evs = evs.filter(e => e.status !== 'resolved');
   // wlan 伪域过滤：事件本身不带 wlan 标记，按主机集合映射（与列表拆分口径一致）
   const dq = String(req.query.domain || '');
   if (dq === 'wlan' || dq === 'network') {
     const wlanIds = new Set(collector.data.hosts.filter(h => h.domain === 'network' && h.wlan).map(h => h.hostid));
     evs = evs.filter(e => e.domain === 'network' && (dq === 'wlan' ? wlanIds.has(e.hostid) : !wlanIds.has(e.hostid)));
   } else if (dq) evs = evs.filter(e => e.domain === dq);
-  res.json(paginate(evs.sort((a, b) => b.clock - a.clock), Number(req.query.page || 1), Number(req.query.size || 20)));
+  const timeOf = e => req.query.status === 'resolved' ? (e.rclock || e.clock) : e.clock;
+  res.json(paginate(evs.sort((a, b) => timeOf(b) - timeOf(a)), Number(req.query.page || 1), Number(req.query.size || 20)));
 });
 
-app.post('/api/events/:id/ack', guard, canAck, (req, res) => {
+app.post('/api/events/:id/ack', guard, canAck, async (req, res) => {
   const ev = collector.data.events.find(e => e.eventid === req.params.id);
   if (!ev) return res.status(404).json({ error: 'not found' });
+  if (ev.status === 'resolved') return res.status(409).json({ error: '告警已恢复' });
+  if (collector.mode === 'zabbix') {
+    if (!collector.lastSync || collector.lastError) return res.status(503).json({ error: 'Zabbix 采集未就绪' });
+    try {
+      await collector.rpc('event.acknowledge', { eventids: [ev.eventid], action: 2 });
+    } catch (error) {
+      return res.status(502).json({ error: 'Zabbix 确认失败：' + error.message });
+    }
+  }
   ev.status = 'acked';
   ev.ackBy = req.auth?.user?.displayName || req.auth?.user?.username || 'operator';
   res.json({ ok: true, event: ev });
@@ -365,6 +392,7 @@ app.post('/api/source/test', canPlatformCfg, async (req, res) => {
 
 app.post('/api/source/save', canPlatformCfg, (req, res) => {
   const { mode, endpoint, token, freq, dbmp: dbmpCfg } = req.body || {};
+  const previous = [collector.mode, collector.endpoint, collector.token];
   if (mode) collector.mode = DS.mode = mode === 'zabbix' ? 'zabbix' : 'mock';
   if (endpoint) collector.endpoint = DS.endpoint = endpoint;
   if (token) collector.token = DS.token = token;
@@ -372,6 +400,10 @@ app.post('/api/source/save', canPlatformCfg, (req, res) => {
   if (dbmpCfg && typeof dbmpCfg === 'object') {
     if (typeof dbmpCfg.enabled === 'boolean') { DBMP.enabled = dbmpCfg.enabled; dbmp.enabled = dbmpCfg.enabled; }
     if (dbmpCfg.base) DBMP.base = dbmp.base = String(dbmpCfg.base).replace(/\/+$/, '');
+  }
+  if ([collector.mode, collector.endpoint, collector.token].some((value, index) => value !== previous[index])) {
+    collector.lastSync = null;
+    collector.version = null;
   }
   persistSource();
   res.json({ ok: true, mode: collector.mode, freq: collector.freq, dbmp: DBMP });
@@ -388,7 +420,7 @@ const opsHandle = mountOps(app, { notifier });
 // ---------- 资产管理（台账 + 加密凭据；数据 data/assets.json，密钥 data/cred.key 或 ITYW_CRED_KEY） ----------
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const assetStore = new AssetStore(DATA_DIR);
-mountAssets(app, { store: assetStore, mergedData, canWrite: canAssetWrite });
+mountAssets(app, { store: assetStore, mergedData, canWrite: canAssetWrite, canCheckout: requirePerm(userStore, 'asset.checkout'), getTicketByNumber: no => ticketStore.getByNumber(no) });
 
 // ---------- AI 工具层（MCP Streamable HTTP，供 Open WebUI 等客户端调用） ----------
 mountMcp(app, { collector, dbmp, ops: opsHandle, assets: assetStore });
@@ -408,13 +440,14 @@ app.get('/api/ai/config', (req, res) => {
 // 只做透传（含 SSE 流式不缓冲）；agent 服务不可达时回 503 JSON，前端据此显示配置指引。
 const AGENT_URL = (process.env.AGENT_URL || 'http://127.0.0.1:8791').replace(/\/+$/, '');
 async function proxyAgent(req, res, path) {
+  const timeoutMs = { '/chat': 300_000, '/llm-test': 40_000 }[path] ?? 15_000;
   let upstream;
   try {
     upstream = await fetch(AGENT_URL + path, {
       method: req.method,
       headers: { 'Content-Type': 'application/json' },
       body: req.method === 'GET' ? undefined : JSON.stringify(req.body || {}),
-      signal: AbortSignal.timeout(path === '/chat' ? 300_000 : 15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     res.status(503).json({ ok: false, error: `agent 服务不可达（${AGENT_URL}）：${e.message || e}` });
@@ -437,6 +470,82 @@ async function proxyAgent(req, res, path) {
 app.post('/api/agent/chat', (req, res) => proxyAgent(req, res, '/chat'));
 app.post('/api/agent/reset', (req, res) => proxyAgent(req, res, '/reset'));
 app.get('/api/agent/health', (req, res) => proxyAgent(req, res, '/health'));
+
+// ---------- 告警 AI 诊断（上下文由平台真实数据组装 → agent /diagnose 单次补全） ----------
+// 红线：只把真实采集到的告警/设备现值喂给模型；结果按 eventid 缓存（data/diagnoses.json），
+// 事件状态或消息变化（sig 不匹配）时 GET 返回 stale 标记，前端提示重新诊断。
+const DIAG_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'diagnoses.json');
+let diagCache = {};
+try { diagCache = JSON.parse(fs.readFileSync(DIAG_FILE, 'utf-8')); } catch { diagCache = {}; }
+function saveDiagCache() {
+  // 只留最近 500 条，防止无限增长
+  const keep = Object.entries(diagCache).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 500);
+  diagCache = Object.fromEntries(keep);
+  try { fs.writeFileSync(DIAG_FILE, JSON.stringify(diagCache)); } catch (e) { console.error('[diag] 缓存保存失败:', e.message); }
+}
+function diagSig(ev) { return `${ev.status}|${ev.message}`; }
+function buildDiagContext(ev) {
+  const ds = collector.data;
+  const ent = ds.hosts.find(h => h.hostid === ev.hostid) || ds.services.find(s => s.hostid === ev.hostid) || null;
+  const fmt = t => t ? new Date(t).toISOString().replace('T', ' ').slice(0, 16) : null;
+  const peer = ds.events
+    .filter(x => x.hostid === ev.hostid && x.eventid !== ev.eventid)
+    .sort((a, b) => b.clock - a.clock).slice(0, 8)
+    .map(x => ({ message: x.message, severity: x.severity, status: x.status, at: fmt(x.clock) }));
+  return {
+    alarm: {
+      message: ev.message, severity: ev.severity, status: ev.status,
+      triggeredAt: fmt(ev.clock),
+      recoveredAt: ev.rclock ? fmt(ev.rclock) : undefined,
+      tags: ev.tags || [], noise: ev.noise || undefined,
+    },
+    device: ent ? {
+      name: ent.name, ip: ent.ip || undefined, domain: ent.domain, group: ent.group || undefined,
+      availability: ent.availability,
+      cpu: ent.cpu ?? undefined, mem: ent.mem ?? undefined, disk: ent.disk ?? undefined,
+      temp: ent.temp ?? undefined, ping: ent.ping ?? undefined, pingMs: ent.pingMs ?? undefined,
+      pingLoss: ent.pingLoss ?? undefined, uptimeDays: ent.uptimeDays ?? undefined,
+      activeProblems: ent.problems ?? 0,
+    } : { note: '该告警在平台数据集中未找到对应设备实体（可能已移出监控）' },
+    sameDeviceRecentEvents: peer,
+  };
+}
+app.get('/api/ai/diagnosis/:eventid', guard, (req, res) => {
+  const d = diagCache[req.params.eventid];
+  if (!d) return res.json({ ok: true, diagnosis: null });
+  const ev = collector.data.events.find(e => e.eventid === req.params.eventid);
+  const stale = !ev || diagSig(ev) !== d.sig;
+  res.json({ ok: true, diagnosis: { ...d, stale } });
+});
+app.post('/api/ai/diagnose', guard, async (req, res) => {
+  const eventid = String(req.body?.eventid || '');
+  const force = !!req.body?.force;
+  const ev = collector.data.events.find(e => e.eventid === eventid);
+  if (!ev) return res.status(404).json({ ok: false, error: '告警不在当前数据集中（可能已过期滚出窗口）' });
+  const sig = diagSig(ev);
+  if (!force && diagCache[eventid] && diagCache[eventid].sig === sig) {
+    return res.json({ ok: true, diagnosis: { ...diagCache[eventid], stale: false }, cached: true });
+  }
+  const context = buildDiagContext(ev);
+  let upstream;
+  try {
+    upstream = await fetch(AGENT_URL + '/diagnose', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context }),
+      signal: AbortSignal.timeout(120_000), // 单次补全：给足模型时间（proxyAgent 默认 15s 不够）
+    });
+  } catch (e) {
+    return res.status(503).json({ ok: false, error: `agent 服务不可达（${AGENT_URL}）：${e.message || e}` });
+  }
+  const j = await upstream.json().catch(() => null);
+  if (!upstream.ok || !j?.ok) {
+    return res.status(upstream.status || 502).json({ ok: false, error: j?.error || `agent -> ${upstream.status}` });
+  }
+  const rec = { at: Date.now(), sig, model: j.model || '', parse: j.parse || 'json', diagnosis: j.diagnosis };
+  diagCache[eventid] = rec;
+  saveDiagCache();
+  res.json({ ok: true, diagnosis: { ...rec, stale: false } });
+});
 // 模型配置（界面可配，agent 保存即生效）：读取回显掩码；保存/测试需 platform.config 权限
 app.get('/api/agent/llm-settings', (req, res) => proxyAgent(req, res, '/llm-settings'));
 app.post('/api/agent/llm-settings', canPlatformCfg, (req, res) => proxyAgent(req, res, '/llm-settings'));
@@ -472,8 +581,10 @@ function readAuditTail() {
 // ---------- 启动 ----------
 async function main() {
   await collector.sync();
+  incidentWorkflow.observeRecovery();
   dbmp.sync().then(r => console.log(`[ityw-server] dbmp(zCloud) 采集: ${r.ok ? `ok 实例=${r.instances ?? 0}` : `失败: ${r.error}`}`)).catch(() => {});
   setInterval(() => collector.sync().then(r => {
+    if (r.ok) incidentWorkflow.observeRecovery();
     // 每轮采集后对活动告警差分推送（首轮只建基线不补发；失败不影响采集主链路）
     if (r?.ok && collector.dataset) notifier.diffAndSend(collector.dataset.events, evHostName).catch(() => {});
   }).catch(() => {}), collector.freq * 1000);

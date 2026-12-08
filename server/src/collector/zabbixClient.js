@@ -85,6 +85,7 @@ export class ZabbixCollector {
     const res = await fetch(this.endpoint, {
       method: 'POST',
       headers,
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({ jsonrpc: '2.0', method, params, id: Date.now() }),
     });
     if (!res.ok) throw new Error(`Zabbix HTTP ${res.status}`);
@@ -95,6 +96,7 @@ export class ZabbixCollector {
 
   /** 一次完整采集：全部群组的主机 + 活动告警 + 关键指标最新值 */
   async sync() {
+    const { mode, endpoint, token } = this;
     const ts = Date.now();
     try {
       if (this.mode === 'zabbix') {
@@ -106,8 +108,10 @@ export class ZabbixCollector {
             selectGroups: ['groupid', 'name'],
             selectParentTemplates: ['host', 'name'],
           }),
+          // r_eventid ≠ 0 = Zabbix 已发恢复事件 → 定性为"已恢复（历史）告警"，
+          // 不进活动口径；持续未恢复的一律算当前（无论存在多久），不伪造时间。
           this.rpc('problem.get', {
-            output: ['eventid', 'name', 'severity', 'clock', 'object', 'objectid'],
+            output: ['eventid', 'name', 'severity', 'clock', 'object', 'objectid', 'r_eventid', 'acknowledged'],
             selectTags: 'extend',
             recent: true,
           }),
@@ -138,7 +142,17 @@ export class ZabbixCollector {
           // 监控接口（Agent/SNMP 的 IP）：type 1=Agent 2=SNMP；main=1 优先
           this.rpc('hostinterface.get', { output: ['hostid', 'ip', 'dns', 'main', 'type'] }).catch(() => []),
         ]);
-        this.dataset = this._mapZabbix(hosts, problems, metricItems, triggers, ifaces, infoItems);
+        // 已恢复告警的恢复时间：r_eventid 是"恢复事件"的 eventid → event.get 查其 clock（真实时间，不推断）
+        let recClocks = {};
+        const rids = [...new Set((problems || []).map(p => p.r_eventid).filter(x => x && x !== '0'))];
+        if (rids.length) {
+          const revs = await this.rpc('event.get', { output: ['eventid', 'clock'], eventids: rids }).catch(() => []);
+          for (const e of revs) recClocks[e.eventid] = Number(e.clock) * 1000;
+        }
+        if (mode !== this.mode || endpoint !== this.endpoint || token !== this.token) {
+          return { ok: false, at: ts, error: '采集期间数据源配置已变更' };
+        }
+        this.dataset = this._mapZabbix(hosts, problems, metricItems, triggers, ifaces, infoItems, recClocks);
         if (totalItems != null) this.dataset.totalItems = Number(totalItems);
       } else {
         // mock：每次同步基于时间扰动，制造"数据在流动"的观感
@@ -179,7 +193,7 @@ export class ZabbixCollector {
   }
 
   /** Zabbix 原始对象 → 平台内部模型（全群组主机分类在此生效） */
-  _mapZabbix(rawHosts, rawProblems, metricItems, rawTriggers, rawIfaces, rawInfo) {
+  _mapZabbix(rawHosts, rawProblems, metricItems, rawTriggers, rawIfaces, rawInfo, recClocks = {}) {
     // 0) 监控接口 IP：main 优先，其次 Agent(1)/SNMP(2)；无接口时从主机名提取（如 h3c-10.14.0.127/xx）
     const IPRE = /(?<![0-9.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![0-9.])/;
     const validIP = s => s && /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && s.split('.').every(x => +x <= 255);
@@ -308,8 +322,11 @@ export class ZabbixCollector {
         domain: hostid ? (hostDomain[hostid] || 'server') : 'server',
         message: p.name,
         tags: (p.tags || []).map(t => (t.value ? `${t.tag}:${t.value}` : t.tag)),
-        status: 'active',
+        // 如实定性：r_eventid≠0 → Zabbix 已发恢复事件（历史告警）。
+        // 持续未恢复的再久也算当前活动告警（用户口径）；不伪造、不按年龄推断。
+        status: p.r_eventid && p.r_eventid !== '0' ? 'resolved' : String(p.acknowledged) === '1' ? 'acked' : 'active',
       };
+      if (ev.status === 'resolved') ev.rclock = recClocks[p.r_eventid] || null;
       // 无线设备哨兵值噪声标注：华为 AP 温度传感器不可读时上报 255（并非真过温），
       // 触发器照常报警。展示层如实标注 noise 并从"异常计数"剔除，不改 Zabbix 配置。
       if (hostid && hostWlan[hostid] && /TEMP=255\b/.test(p.name)) ev.noise = '哨兵值：AP 温度传感器不可读（255），非真实过温';
@@ -320,6 +337,7 @@ export class ZabbixCollector {
     for (const ev of events) {
       const ent = entIndex.get(ev.hostid);
       if (!ent) continue;
+      if (ev.status === 'resolved') continue; // 已恢复（历史）告警不计入活动异常/可用性降级
       if (ev.noise) { ent.noiseProblems = (ent.noiseProblems || 0) + 1; continue; }
       ent.problems++; ent._sev = Math.max(ent._sev || 0, SEV_NUM[ev.severity] || 0);
     }
