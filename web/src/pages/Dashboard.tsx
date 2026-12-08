@@ -1,6 +1,6 @@
 import React from 'react';
 import { api, usePoll } from '../api';
-import { Chart, darkBase, axisStyle } from '../components/Chart';
+import { Chart, chartBase, chartTheme, axisStyle, SEV_COLOR } from '../components/Chart';
 import { Badge, Spark, fmtTime, ago, SEV_LABEL, DOM_COLOR } from '../components/common';
 
 /** 监控大屏 —— 流式铺满视口，自适应任意屏幕尺寸（不再固定 1920×1080 缩放留黑边） */
@@ -16,15 +16,15 @@ export default function Dashboard() {
     const hours = data.eventTrend.length;
     const xs = data.eventTrend.map((_: any, i: number) => `${p((now.getHours() - (hours - 1 - i) + 24) % 24)}:00`);
     return {
-      ...darkBase,
-      legend: { data: ['紧急', '严重', '警告', '信息'], textStyle: { color: '#A1A1AA', fontSize: 11 }, top: 0, right: 0, itemWidth: 10, itemHeight: 10 },
+      ...chartBase,
+      legend: { data: ['紧急', '严重', '警告', '信息'], textStyle: { color: chartTheme.text, fontSize: 11 }, top: 0, right: 0, itemWidth: 10, itemHeight: 10 },
       xAxis: { type: 'category', data: xs, ...axisStyle, splitLine: { show: false } },
       yAxis: { type: 'value', ...axisStyle },
       series: [
-        { name: '紧急', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.critical), itemStyle: { color: '#FF5252' } },
-        { name: '严重', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.severe), itemStyle: { color: '#FF7F0E' } },
-        { name: '警告', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.warning), itemStyle: { color: '#F2C94C' } },
-        { name: '信息', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.info), itemStyle: { color: '#29B6F6' } },
+        { name: '紧急', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.critical), itemStyle: { color: SEV_COLOR.critical } },
+        { name: '严重', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.severe), itemStyle: { color: SEV_COLOR.severe } },
+        { name: '警告', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.warning), itemStyle: { color: SEV_COLOR.warning } },
+        { name: '信息', type: 'bar', stack: 's', data: data.eventTrend.map((b: any) => b.info), itemStyle: { color: SEV_COLOR.info } },
       ],
     };
   }, [data, now.getMinutes()]);
@@ -32,14 +32,14 @@ export default function Dashboard() {
   const donut = React.useMemo(() => {
     if (!data) return {};
     return {
-      ...darkBase, grid: { top: 0, bottom: 0, left: 0, right: 0 },
+      ...chartBase, grid: { top: 0, bottom: 0, left: 0, right: 0 },
       series: [{
         type: 'pie', radius: ['58%', '78%'], center: ['50%', '50%'],
         label: { show: false },
         data: [
-          { name: '健康', value: data.domains.reduce((s: number, d: any) => s + d.healthy, 0), itemStyle: { color: '#4CAF50' } },
-          { name: '警告', value: data.domains.reduce((s: number, d: any) => s + d.warning, 0), itemStyle: { color: '#F2C94C' } },
-          { name: '异常', value: data.domains.reduce((s: number, d: any) => s + d.critical, 0), itemStyle: { color: '#FF5252' } },
+          { name: '健康', value: data.domains.reduce((s: number, d: any) => s + d.healthy, 0), itemStyle: { color: SEV_COLOR.healthy } },
+          { name: '警告', value: data.domains.reduce((s: number, d: any) => s + d.warning, 0), itemStyle: { color: SEV_COLOR.warning } },
+          { name: '异常', value: data.domains.reduce((s: number, d: any) => s + d.critical, 0), itemStyle: { color: SEV_COLOR.critical } },
         ],
       }],
     };
@@ -98,7 +98,7 @@ export default function Dashboard() {
               <div className="stat-num" style={{ color: 'var(--sev-healthy)' }}>{data.totals.avgAvail}%</div>
               <div className="stat-label">整体可用性（近 24h）</div>
               <div style={{ marginTop: 10 }}>
-                <Spark data={[99.9, 99.8, 99.95, 99.7, 99.9, 99.95, 99.6, 99.85, 99.95, 99.9]} w={200} h={28} color="#4CAF50" />
+                <Spark data={[99.9, 99.8, 99.95, 99.7, 99.9, 99.95, 99.6, 99.85, 99.95, 99.9]} w={200} h={28} color="var(--sev-healthy)" />
               </div>
             </div>
           </div>

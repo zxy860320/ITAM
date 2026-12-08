@@ -20,19 +20,44 @@ export function Chart({ option, height = 240, onEvents }: { option: any; height?
   return <div ref={ref} style={{ width: '100%', height }} />;
 }
 
-/** 深色 ECharts 基础配置（设计稿 dark-monitoring-ops 基调） */
-export const darkBase = {
+/**
+ * ECharts 基础配置（daylight-ops 浅色基调）。
+ * 注意：canvas 渲染不解析 CSS var()，图表色必须是 JS 字面量，
+ * 数值与 tokens.css 浅色装严格同源（改主题时两处同步）。
+ */
+export const chartTheme = {
+  text: '#4E5663',      // = --text-2
+  axis: '#E1E4EA',      // = --hairline
+  label: '#8A93A2',     // = --text-3
+  split: '#ECEEF2',     // = --bg-inset
+  tooltipBg: '#FFFFFF', // = --bg-card
+  tooltipBorder: '#E1E4EA',
+  tooltipText: '#1A1E24',
+};
+
+export const chartBase = {
   backgroundColor: 'transparent',
-  textStyle: { fontFamily: 'JetBrains Mono, Noto Sans SC, sans-serif', color: '#A1A1AA' },
+  textStyle: { fontFamily: 'JetBrains Mono, Noto Sans SC, sans-serif', color: chartTheme.text },
   grid: { left: 42, right: 16, top: 28, bottom: 24 },
   tooltip: {
-    backgroundColor: '#1F1F23', borderColor: '#27272A',
-    textStyle: { color: '#FAFAFA', fontSize: 12 },
+    backgroundColor: chartTheme.tooltipBg, borderColor: chartTheme.tooltipBorder,
+    textStyle: { color: chartTheme.tooltipText, fontSize: 12 },
   },
 };
 
 export const axisStyle = {
-  axisLine: { lineStyle: { color: '#27272A' } },
-  axisLabel: { color: '#71717A', fontSize: 10 },
-  splitLine: { lineStyle: { color: '#1F1F23' } },
+  axisLine: { lineStyle: { color: chartTheme.axis } },
+  axisLabel: { color: chartTheme.label, fontSize: 10 },
+  splitLine: { lineStyle: { color: chartTheme.split } },
+};
+
+/** 告警语义色（与 tokens 同源）：只用于告警相关图形 */
+export const SEV_COLOR = {
+  critical: '#CE3B33', severe: '#C2600E', warning: '#9C7A10', info: '#0F76C2', healthy: '#2F8A4D',
+};
+
+/** 多序列数据线色板（白底对比度达标；不占用告警语义） */
+export const SERIES = {
+  sky: '#0F76C2', cyan: '#0891B2', teal: '#0E93AD', green: '#188A5E', mint: '#0F9D76',
+  amber: '#B26A00', orange: '#C2600E', red: '#CE3B33', violet: '#7C4DD4', pink: '#C2488C',
 };

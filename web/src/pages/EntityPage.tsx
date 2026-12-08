@@ -3,6 +3,7 @@ import { api, usePoll } from '../api';
 import { Badge, Spark, Meter, Pager, ago, fmtTime, DOM_COLOR } from '../components/common';
 import EntityDetailDrawer from './EntityDetailDrawer';
 import DbDetailDrawer from './DbDetailDrawer';
+import AlertList from '../components/AlertList';
 
 /** 域监控页通用骨架：KPI 行 + 工具条 + 列表 + 详情抽屉 */
 export default function EntityPage({ domain, summary }: { domain: string; summary: any }) {
@@ -22,7 +23,6 @@ export default function EntityPage({ domain, summary }: { domain: string; summar
 
   const qs = { domain, q, availability: avail, group, sort, dir: sort ? dir : '', page, size: 20 };
   const { data, reload } = usePoll(() => api.entities(qs), 20000, JSON.stringify(qs));
-  const { data: evs } = usePoll(() => api.events({ domain, size: 8 }), 20000, domain);
   React.useEffect(() => {
     if (!canBackup) return;
     api.opsBackupsMeta().then(d => setBkMeta(d.byAsset || {})).catch(() => setBkMeta({}));
@@ -146,17 +146,7 @@ export default function EntityPage({ domain, summary }: { domain: string; summar
           {data && <Pager page={data.page} size={data.size} total={data.total} onPage={setPage} />}
         </div>
 
-        {/* 域内告警流 */}
-        <div className="card">
-          <div className="card-title">域内告警<span className="spacer" /><a href="#/dashboard" style={{ color: 'var(--text-3)', fontSize: 11, textDecoration: 'none' }}>全部告警 →</a></div>
-          {(evs?.rows || []).map((e: any) => (
-            <div key={e.eventid} className="ev-row">
-              <Badge sev={e.severity} />
-              <span className="ev-msg" title={e.message}>{e.message}</span>
-              <span className="ev-time">{ago(e.clock)}</span>
-            </div>
-          ))}
-        </div>
+        <AlertList domain={domain} />
       </div>
 
       {/* 详情抽屉：dbmp（zCloud）数据库实体走 DB 专属抽屉，其余走通用设备抽屉 */}
@@ -239,7 +229,7 @@ function cell(key: string, r: any, domain: string) {
       return <span style={{ color: r.successRate < 98.5 && r.successRate > 0 ? 'var(--sev-warning)' : undefined }}>{r.successRate ? `${r.successRate}%` : '—'}</span>;
     case 'instances': return r.instances ?? '—';
     case 'dbRole':
-      return <span style={{ color: r.dbRole === 'master' ? '#38BDF8' : 'var(--text-2)' }}>{r.dbRole || '—'}</span>;
+      return <span style={{ color: r.dbRole === 'master' ? 'var(--dom-server)' : 'var(--text-2)' }}>{r.dbRole || '—'}</span>;
     case 'version': return <span style={{ fontSize: 11 }}>{r.version || '—'}</span>;
     case 'conn': {
       if (dbm.threads_connected == null) return <span style={{ color: 'var(--text-3)' }}>—</span>;

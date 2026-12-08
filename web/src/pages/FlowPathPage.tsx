@@ -4,7 +4,7 @@
  * 无链路证据标 route-only，绝不伪造连接。数据全部只读。 */
 import React from 'react';
 import { topoApi, usePoll } from '../api';
-import { Chart, darkBase, axisStyle } from '../components/Chart';
+import { Chart, chartBase, chartTheme, axisStyle, SERIES } from '../components/Chart';
 
 const RANGES = ['6h', '24h', '7d', '30d'];
 const fmtBps = (v: number) => {
@@ -31,13 +31,13 @@ const EV_LABEL: Record<string, [string, string]> = {
 
 function TrafficChart({ series, title, range }: { series: { name: string; data: { t: number; v: number }[]; color: string }[]; title: string; range: string }) {
   const option = React.useMemo(() => ({
-    ...darkBase,
-    title: { text: title, left: 4, top: 2, textStyle: { color: '#A1A1AA', fontSize: 12, fontWeight: 400 } },
-    legend: { top: 2, right: 8, textStyle: { color: '#71717A', fontSize: 10 }, itemWidth: 14, itemHeight: 8 },
+    ...chartBase,
+    title: { text: title, left: 4, top: 2, textStyle: { color: chartTheme.text, fontSize: 12, fontWeight: 400 } },
+    legend: { top: 2, right: 8, textStyle: { color: chartTheme.label, fontSize: 10 }, itemWidth: 14, itemHeight: 8 },
     grid: { left: 62, right: 18, top: 34, bottom: 26 },
     xAxis: { type: 'time', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: (v: number) => fmtT(v) } },
     yAxis: { type: 'value', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: (v: number) => fmtBps(v) } },
-    tooltip: { ...darkBase.tooltip, trigger: 'axis', valueFormatter: (v: any) => fmtBps(+v) },
+    tooltip: { ...chartBase.tooltip, trigger: 'axis', valueFormatter: (v: any) => fmtBps(+v) },
     series: series.map(s => ({
       name: s.name, type: 'line', showSymbol: false, smooth: true,
       lineStyle: { width: 1.4, color: s.color }, itemStyle: { color: s.color },
@@ -199,8 +199,8 @@ export default function FlowPathPage(_: any) {
                         : t?.data ? (
                           <TrafficChart range={range} title={title}
                             series={[
-                              { name: 'in', data: t.data.if_in?.avg || [], color: '#38BDF8' },
-                              { name: 'out', data: t.data.if_out?.avg || [], color: '#FB923C' },
+                              { name: 'in', data: t.data.if_in?.avg || [], color: SERIES.sky },
+                              { name: 'out', data: t.data.if_out?.avg || [], color: SERIES.orange },
                             ]} />
                         ) : <div style={{ height: 190, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-3)', fontSize: 12 }}>等待取数…</div>}
                     </div>

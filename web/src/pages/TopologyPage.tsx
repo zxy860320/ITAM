@@ -3,7 +3,7 @@
 import React from 'react';
 import { topoApi, usePoll } from '../api';
 import { ago } from '../components/common';
-import { Chart, darkBase } from '../components/Chart';
+import { Chart, chartBase, chartTheme, SERIES } from '../components/Chart';
 import { TopoCanvas, TopoLink, TopoSel } from '../components/TopoCanvas';
 import { PanelBody } from '../components/TopologyPanelBody';
 import '../components/topo-canvas.css';
@@ -266,21 +266,21 @@ function TrafficDrawer({ link, onClose }: { link: TopoLink; onClose: () => void 
       lineStyle: { color, width: 1.4, type: dash ? 'dashed' : 'solid' }, itemStyle: { color },
     });
   };
-  push('A→B in', d?.a?.in?.avg, '#22D3EE');
-  push('A→B out', d?.a?.out?.avg, '#B388FF');
-  push('B→A in', d?.b?.in?.avg, '#22D3EE', true);
-  push('B→A out', d?.b?.out?.avg, '#B388FF', true);
+  push('A→B in', d?.a?.in?.avg, SERIES.cyan);
+  push('A→B out', d?.a?.out?.avg, SERIES.violet);
+  push('B→A in', d?.b?.in?.avg, SERIES.cyan, true);
+  push('B→A out', d?.b?.out?.avg, SERIES.violet, true);
   const opt = series.length ? {
-    ...darkBase,
-    tooltip: { ...darkBase.tooltip, trigger: 'axis' },
-    legend: { textStyle: { color: '#A1A1AA', fontSize: 11 }, top: 0 },
-    xAxis: { type: 'time', axisLabel: { color: '#71717A', fontSize: 10 }, axisLine: { lineStyle: { color: '#27272A' } } },
-    yAxis: { type: 'value', name: 'Mb/s', nameTextStyle: { color: '#71717A' }, axisLabel: { color: '#71717A', fontSize: 10 }, splitLine: { lineStyle: { color: '#1F1F23' } } },
+    ...chartBase,
+    tooltip: { ...chartBase.tooltip, trigger: 'axis' },
+    legend: { textStyle: { color: chartTheme.text, fontSize: 11 }, top: 0 },
+    xAxis: { type: 'time', axisLabel: { color: chartTheme.label, fontSize: 10 }, axisLine: { lineStyle: { color: chartTheme.axis } } },
+    yAxis: { type: 'value', name: 'Mb/s', nameTextStyle: { color: chartTheme.label }, axisLabel: { color: chartTheme.label, fontSize: 10 }, splitLine: { lineStyle: { color: chartTheme.split } } },
     grid: { left: 48, right: 16, top: 34, bottom: 26 },
     series,
   } : null;
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
       <div className="drawer-panel" onClick={e => e.stopPropagation()} style={{ width: 'min(820px, 96vw)', background: 'var(--bg-card)', borderLeft: '1px solid var(--hairline)', padding: 20, overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
           <div>

@@ -282,7 +282,7 @@ export class TopoCanvas {
     const g = el('g', { class: 'tc-icon', transform: 'translate(12,18)' });
     if (ext) {
       g.appendChild(el('rect', { x: 0, y: 0, width: 26, height: 20, rx: 3 }));
-      const t = el('text', { x: 13, y: 15, 'text-anchor': 'middle', fill: 'var(--ext, #B388FF)', 'font-size': '12', stroke: 'none' });
+      const t = el('text', { x: 13, y: 15, 'text-anchor': 'middle', fill: 'var(--ext, #7C4DD4)', 'font-size': '12', stroke: 'none' });
       t.textContent = '?'; g.appendChild(t);
     } else {
       g.appendChild(el('rect', { x: 0, y: 1, width: 28, height: 8, rx: 2 }));
@@ -299,17 +299,17 @@ export class TopoCanvas {
     (gg as any).dataset.gid = id;
     gg.appendChild(el('rect', { class: 'card', x: 0, y: 0, width: NODE_W, height: NODE_H, rx: 8 }));
     gg.appendChild(this.iconOf(ext));
-    let name: string, ip: string, role: string, dot = '#4CAF50';
+    let name: string, ip: string, role: string, dot = 'var(--sev-healthy)';
     if (ext) {
       const ec = this.graph.sg.exts.get(id.slice(4));
       const s = (ec && ec.snap) || {};
       name = s.sys_name || '未命名邻居'; ip = s.port_id ? ('对端端口 ' + s.port_id) : '对端未纳管';
-      role = '未纳管 · 仅 LLDP 快照'; dot = '#B388FF';
+      role = '未纳管 · 仅 LLDP 快照'; dot = 'var(--ext)';
     } else {
       const n = this.byId.get(+id.slice(1))!;
       name = n.display_name; ip = n.mgmt_ip || '—';
       role = '未分类 · ' + (n.vendor || '?') + ' · ' + (n.iface_count || 0) + ' 接口';
-      if (n.status === 'degraded') dot = '#F2C94C';
+      if (n.status === 'degraded') dot = 'var(--sev-warning)';
     }
     const t1 = el('text', { class: 'nm', x: 48, y: 22 }); t1.textContent = trunc(name, 17); gg.appendChild(t1);
     const t2 = el('text', { class: 'ip', x: 48, y: 38 }); t2.textContent = trunc(ip, 26); gg.appendChild(t2);

@@ -1,7 +1,7 @@
 import React from 'react';
 import { api, usePoll } from '../api';
 import { Badge, Pager, fmtTime, ago } from '../components/common';
-import { Chart, darkBase, axisStyle } from '../components/Chart';
+import { Chart, chartBase, chartTheme, axisStyle, SERIES } from '../components/Chart';
 
 /* ---------- 格式化 ---------- */
 function fmtNum(n: any, d = 2): string {
@@ -68,10 +68,10 @@ export default function DbDetailDrawer({ entity, onClose }: { entity: any; onClo
       areaStyle: { opacity: 0.08, color: p.color },
     }));
     return {
-      ...darkBase,
-      legend: pairs.length > 1 ? { data: pairs.map(p => p.name), textStyle: { color: '#A1A1AA', fontSize: 11 }, top: 2, right: 4 } : undefined,
+      ...chartBase,
+      legend: pairs.length > 1 ? { data: pairs.map(p => p.name), textStyle: { color: chartTheme.text, fontSize: 11 }, top: 2, right: 4 } : undefined,
       grid: { left: 48, right: 14, top: pairs.length > 1 ? 26 : 18, bottom: 22 },
-      tooltip: { ...darkBase.tooltip, valueFormatter: (v: any) => `${v}${opt.yName ? ` ${opt.yName}` : ''}` },
+      tooltip: { ...chartBase.tooltip, valueFormatter: (v: any) => `${v}${opt.yName ? ` ${opt.yName}` : ''}` },
       xAxis: { type: 'category', data: xs, ...axisStyle, boundaryGap: false },
       yAxis: { type: 'value', ...(opt.yMax ? { max: opt.yMax } : {}), name: opt.yName || '', ...axisStyle },
       series,
@@ -79,11 +79,11 @@ export default function DbDetailDrawer({ entity, onClose }: { entity: any; onClo
   }, [xfmt]);
 
   const DB_METRICS: { key: typeof metric; label: string; pairs: { name: string; s: any; color: string }[]; opt: { yMax?: number; yName?: string } }[] = [
-    { key: 'qps', label: 'QPS / TPS', pairs: [{ name: 'QPS', s: S.qps, color: '#38BDF8' }, { name: 'TPS', s: S.tps, color: '#F59E0B' }], opt: { yName: '/s' } },
-    { key: 'conn', label: '连接 / 线程', pairs: [{ name: 'Threads_connected', s: S.conn, color: '#34D399' }, { name: 'Threads_running', s: S.running, color: '#F97316' }], opt: {} },
-    { key: 'slow', label: '慢查询', pairs: [{ name: 'Slow_queries/s', s: S.slow, color: '#F87171' }], opt: { yName: '/s' } },
-    { key: 'rows', label: 'InnoDB 行读写', pairs: [{ name: '行读/s', s: S.rows, color: '#38BDF8' }, { name: '行写/s', s: S.rowsWritten, color: '#A78BFA' }], opt: { yName: '/s' } },
-    { key: 'bufhit', label: 'BP 命中率', pairs: [{ name: 'Buffer Pool 命中率', s: S.bufhit, color: '#22D3EE' }], opt: { yName: '%' } },
+    { key: 'qps', label: 'QPS / TPS', pairs: [{ name: 'QPS', s: S.qps, color: SERIES.sky }, { name: 'TPS', s: S.tps, color: SERIES.amber }], opt: { yName: '/s' } },
+    { key: 'conn', label: '连接 / 线程', pairs: [{ name: 'Threads_connected', s: S.conn, color: SERIES.mint }, { name: 'Threads_running', s: S.running, color: SERIES.orange }], opt: {} },
+    { key: 'slow', label: '慢查询', pairs: [{ name: 'Slow_queries/s', s: S.slow, color: SERIES.red }], opt: { yName: '/s' } },
+    { key: 'rows', label: 'InnoDB 行读写', pairs: [{ name: '行读/s', s: S.rows, color: SERIES.sky }, { name: '行写/s', s: S.rowsWritten, color: SERIES.violet }], opt: { yName: '/s' } },
+    { key: 'bufhit', label: 'BP 命中率', pairs: [{ name: 'Buffer Pool 命中率', s: S.bufhit, color: SERIES.cyan }], opt: { yName: '%' } },
   ];
   const cur = DB_METRICS.find(x => x.key === metric) || DB_METRICS[0];
   const win = sd?.window || { from: Date.now() - 6 * 3600e3, to: Date.now(), range };
@@ -95,7 +95,7 @@ export default function DbDetailDrawer({ entity, onClose }: { entity: any; onClo
   const stRows = tab === 'status' ? stVars.slice((stPage - 1) * PAGE, stPage * PAGE) : cfgVars.slice((cfgPage - 1) * PAGE, cfgPage * PAGE);
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
       <div className="drawer-panel" onClick={e => e.stopPropagation()} style={{ width: 'min(920px, 96vw)', background: 'var(--bg-card)', borderLeft: '1px solid var(--hairline)', padding: 20, overflowY: 'auto' }}>
         {/* 头部 */}
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
@@ -117,7 +117,7 @@ export default function DbDetailDrawer({ entity, onClose }: { entity: any; onClo
           <Metric label="状态" value={prof.dbState || entity.dbState || '—'} small
             color={entity.availability === 'healthy' ? 'var(--sev-healthy)' : entity.availability === 'critical' ? 'var(--sev-critical)' : 'var(--sev-warning)'} />
           <Metric label="角色" value={prof.dbRole || entity.dbRole || '—'} small
-            color={prof.dbRole === 'master' ? '#38BDF8' : undefined} />
+            color={prof.dbRole === 'master' ? 'var(--dom-server)' : undefined} />
           <Metric label="版本" value={prof.version || entity.version || '—'} small />
           <Metric label="QPS" value={m.qps != null ? fmtNum(m.qps) : '（采样中）'} />
           <Metric label="TPS" value={m.tps != null ? fmtNum(m.tps) : '（采样中）'} />

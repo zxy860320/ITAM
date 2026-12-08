@@ -2,7 +2,8 @@ import React from 'react';
 import { api, usePoll } from '../api';
 import { Badge, Pager, fmtTime, ago, DOM_COLOR } from '../components/common';
 import BackupPanel from '../components/BackupPanel';
-import { Chart, darkBase, axisStyle } from '../components/Chart';
+import AiDiagnosis from '../components/AiDiagnosis';
+import { Chart, chartBase, chartTheme, axisStyle, SERIES } from '../components/Chart';
 
 /* ---------- 格式化 ---------- */
 function fmtBytes(n: any): string {
@@ -135,10 +136,10 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
       series.push({ name: p.name, type: 'line', data: (p.s.avg || []).map((pt: any) => cv(pt.v)), smooth: true, symbol: 'none', lineStyle: { width: 1.6, color: p.color }, ...(p.s.max ? {} : { areaStyle: { opacity: 0.08, color: p.color } }) });
     }
     return {
-      ...darkBase,
-      legend: pairs.length > 1 ? { data: pairs.map(p => p.name), textStyle: { color: '#A1A1AA', fontSize: 11 }, top: 2, right: 4 } : undefined,
+      ...chartBase,
+      legend: pairs.length > 1 ? { data: pairs.map(p => p.name), textStyle: { color: chartTheme.text, fontSize: 11 }, top: 2, right: 4 } : undefined,
       grid: { left: 48, right: 14, top: pairs.length > 1 ? 26 : 18, bottom: 22 },
-      tooltip: { ...darkBase.tooltip, valueFormatter: (v: any) => `${v}${unit || (opt.yName ? ` ${opt.yName}` : '')}` },
+      tooltip: { ...chartBase.tooltip, valueFormatter: (v: any) => `${v}${unit || (opt.yName ? ` ${opt.yName}` : '')}` },
       xAxis: { type: 'category', data: xs, ...axisStyle, boundaryGap: false },
       yAxis: { type: 'value', ...(opt.yMax ? { max: opt.yMax } : {}), name: unit.trim() || opt.yName || '', ...(opt.yMax ? {} : {}), ...axisStyle },
       series,
@@ -146,18 +147,18 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
   }, [xfmt]);
 
   const METRICS: { key: typeof metric; label: string; show: boolean; pairs: { name: string; s: any; color: string }[]; opt: Parameters<typeof lineOpt>[1]; empty: string }[] = [
-    { key: 'res', label: 'CPU / 内存', show: !wlan, pairs: [{ name: 'CPU', s: S.cpu || {}, color }, { name: '内存', s: S.mem || {}, color: '#F59E0B' }], opt: { yMax: 100, yName: '%' }, empty: '该设备无 CPU/内存监控项' },
+    { key: 'res', label: 'CPU / 内存', show: !wlan, pairs: [{ name: 'CPU', s: S.cpu || {}, color }, { name: '内存', s: S.mem || {}, color: SERIES.amber }], opt: { yMax: 100, yName: '%' }, empty: '该设备无 CPU/内存监控项' },
     // —— 无线专属趋势 ——
-    { key: 'wlanusers', label: '接入用户数', show: wlan, pairs: [{ name: '总用户', s: Sx.wlanUsers?.total || {}, color: '#22D3EE' }, { name: '2.4G', s: Sx.wlanUsers?.u24 || {}, color: '#A78BFA' }, { name: '5G', s: Sx.wlanUsers?.u5 || {}, color: '#34D399' }], opt: {}, empty: '无 ac-users 监控项' },
-    { key: 'apclients', label: curAp ? `AP终端数(${curAp.label})` : 'AP终端数', show: wlan && apClientsOn, pairs: [{ name: '终端总数', s: Sx.ap?.clients || {}, color: '#22D3EE' }, { name: '2.4G', s: Sx.ap?.clients24 || {}, color: '#A78BFA' }, { name: '5G', s: Sx.ap?.clients5 || {}, color: '#34D399' }], opt: {}, empty: '该 AP 无终端数监控项' },
-    { key: 'aptraffic', label: curAp ? `AP上下行(${curAp.label})` : 'AP上下行', show: wlan && apTrafficOn, pairs: [{ name: '上行', s: Sx.ap?.ethIn || {}, color }, { name: '下行', s: Sx.ap?.ethOut || {}, color: '#F59E0B' }], opt: { scaleAuto: true }, empty: '该 AP 无有线口流量监控项' },
-    { key: 'temp', label: '温度', show: has('temp'), pairs: [{ name: '温度', s: S.temp || {}, color: '#F97316' }], opt: { yName: '°C' }, empty: '无温度传感器' },
-    { key: 'load', label: '负载', show: has('load'), pairs: [{ name: 'Load (5m)', s: S.load || {}, color: '#A78BFA' }], opt: {}, empty: '无负载监控项' },
-    { key: 'proc', label: '进程数', show: has('proc'), pairs: [{ name: '进程数', s: S.proc || {}, color: '#38BDF8' }], opt: {}, empty: '无进程数监控项' },
-    { key: 'fs', label: '磁盘使用', show: has('fs'), pairs: [{ name: fsLabel, s: S.fs || {}, color: '#34D399' }], opt: { yMax: 100, yName: '%' }, empty: '无磁盘使用率监控项' },
-    { key: 'dio', label: '磁盘 I/O', show: dioOn, pairs: [{ name: '读', s: S.dio?.read || {}, color: '#38BDF8' }, { name: '写', s: S.dio?.write || {}, color: '#F59E0B' }], opt: { yName: 'ops/s' }, empty: '无磁盘 I/O 监控项（vfs.dev.read/write.rate）' },
-    { key: 'traffic', label: '接口流量', show: trafficOn, pairs: [{ name: '接收', s: S.traffic?.in || {}, color }, { name: '发送', s: S.traffic?.out || {}, color: '#F59E0B' }], opt: { scaleAuto: true }, empty: '无接口流量监控项' },
-    { key: 'ping', label: 'ICMP 时延', show: has('ping'), pairs: [{ name: 'ICMP 时延', s: S.ping || {}, color: '#22D3EE' }], opt: { div: 1e-3, yName: 'ms' }, empty: '无 ICMP 监控项' },
+    { key: 'wlanusers', label: '接入用户数', show: wlan, pairs: [{ name: '总用户', s: Sx.wlanUsers?.total || {}, color: SERIES.cyan }, { name: '2.4G', s: Sx.wlanUsers?.u24 || {}, color: SERIES.violet }, { name: '5G', s: Sx.wlanUsers?.u5 || {}, color: SERIES.mint }], opt: {}, empty: '无 ac-users 监控项' },
+    { key: 'apclients', label: curAp ? `AP终端数(${curAp.label})` : 'AP终端数', show: wlan && apClientsOn, pairs: [{ name: '终端总数', s: Sx.ap?.clients || {}, color: SERIES.cyan }, { name: '2.4G', s: Sx.ap?.clients24 || {}, color: SERIES.violet }, { name: '5G', s: Sx.ap?.clients5 || {}, color: SERIES.mint }], opt: {}, empty: '该 AP 无终端数监控项' },
+    { key: 'aptraffic', label: curAp ? `AP上下行(${curAp.label})` : 'AP上下行', show: wlan && apTrafficOn, pairs: [{ name: '上行', s: Sx.ap?.ethIn || {}, color }, { name: '下行', s: Sx.ap?.ethOut || {}, color: SERIES.amber }], opt: { scaleAuto: true }, empty: '该 AP 无有线口流量监控项' },
+    { key: 'temp', label: '温度', show: has('temp'), pairs: [{ name: '温度', s: S.temp || {}, color: SERIES.orange }], opt: { yName: '°C' }, empty: '无温度传感器' },
+    { key: 'load', label: '负载', show: has('load'), pairs: [{ name: 'Load (5m)', s: S.load || {}, color: SERIES.violet }], opt: {}, empty: '无负载监控项' },
+    { key: 'proc', label: '进程数', show: has('proc'), pairs: [{ name: '进程数', s: S.proc || {}, color: SERIES.sky }], opt: {}, empty: '无进程数监控项' },
+    { key: 'fs', label: '磁盘使用', show: has('fs'), pairs: [{ name: fsLabel, s: S.fs || {}, color: SERIES.mint }], opt: { yMax: 100, yName: '%' }, empty: '无磁盘使用率监控项' },
+    { key: 'dio', label: '磁盘 I/O', show: dioOn, pairs: [{ name: '读', s: S.dio?.read || {}, color: SERIES.sky }, { name: '写', s: S.dio?.write || {}, color: SERIES.amber }], opt: { yName: 'ops/s' }, empty: '无磁盘 I/O 监控项（vfs.dev.read/write.rate）' },
+    { key: 'traffic', label: '接口流量', show: trafficOn, pairs: [{ name: '接收', s: S.traffic?.in || {}, color }, { name: '发送', s: S.traffic?.out || {}, color: SERIES.amber }], opt: { scaleAuto: true }, empty: '无接口流量监控项' },
+    { key: 'ping', label: 'ICMP 时延', show: has('ping'), pairs: [{ name: 'ICMP 时延', s: S.ping || {}, color: SERIES.cyan }], opt: { div: 1e-3, yName: 'ms' }, empty: '无 ICMP 监控项' },
   ];
   const shown = METRICS.filter(m => m.show);
   const cur = shown.find(m => m.key === metric) || shown[0];
@@ -167,7 +168,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
   const itemRows = items.slice((itemPage - 1) * 12, itemPage * 12);
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 50, display: 'flex', justifyContent: 'flex-end' }}>
       <div className="drawer-panel" onClick={e => e.stopPropagation()} style={{ width: 'min(920px, 96vw)', background: 'var(--bg-card)', borderLeft: '1px solid var(--hairline)', padding: 20, overflowY: 'auto' }}>
         {/* 头部 */}
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
@@ -260,7 +261,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
             <span className="spacer" />
             {shown.length > 2 ? (
               <select value={cur?.key} onChange={e => setMetric(e.target.value as any)}
-                className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '4px 8px', fontSize: 11, colorScheme: 'dark' }}>
+                className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '4px 8px', fontSize: 11, colorScheme: 'light' }}>
                 {shown.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
               </select>
             ) : (
@@ -280,7 +281,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-3)' }}>
               结束于
               <input type="datetime-local" value={tillStr} max={toLocalInput(Date.now())}
-                style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '4px 6px', fontSize: 11, fontFamily: 'var(--ff-mono)', colorScheme: 'dark' }}
+                style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '4px 6px', fontSize: 11, fontFamily: 'var(--ff-mono)', colorScheme: 'light' }}
                 onChange={e => setTillStr(e.target.value)} />
               {tillStr && <button className="btn" style={{ padding: '3px 8px', fontSize: 11 }} onClick={() => setTillStr('')}>回到现在</button>}
             </label>
@@ -293,7 +294,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
                 接口
                 <select value={iface} onChange={e => setIface(e.target.value)}
-                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'dark', maxWidth: 260 }}>
+                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'light', maxWidth: 260 }}>
                   <option value="">自动（活跃口）{S.traffic?.label ? ` · 当前 ${S.traffic.label}` : ''}</option>
                   {ifaces.map(x => <option key={x.iface} value={x.iface}>{x.label}</option>)}
                 </select>
@@ -303,7 +304,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
                 磁盘
                 <select value={dev} onChange={e => setDev(e.target.value)}
-                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'dark', maxWidth: 260 }}>
+                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'light', maxWidth: 260 }}>
                   <option value="">自动（活跃盘）{S.dio?.dev ? ` · 当前 ${S.dio.dev}` : ''}</option>
                   {devs.map(x => <option key={x.dev} value={x.dev}>{x.dev}</option>)}
                 </select>
@@ -313,7 +314,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
                 分区
                 <select value={mnt} onChange={e => setMnt(e.target.value)}
-                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'dark', maxWidth: 300 }}>
+                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'light', maxWidth: 300 }}>
                   <option value="">自动（根分区）{sd?.meta?.fs?.mnt ? ` · 当前 ${sd.meta.fs.mnt}` : ''}</option>
                   {mnts.map(x => <option key={x.mnt} value={x.mnt}>{x.mnt}（现值 {x.cur}%）</option>)}
                 </select>
@@ -323,7 +324,7 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
                 AP
                 <select value={ap} onChange={e => setAp(e.target.value)}
-                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'dark', maxWidth: 300 }}>
+                  className="mono" style={{ background: 'var(--bg-inset)', border: '1px solid var(--hairline)', color: 'var(--text-1)', borderRadius: 'var(--radius-sm)', padding: '3px 6px', fontSize: 10, colorScheme: 'light', maxWidth: 300 }}>
                   {apList.map(x => <option key={x.id} value={x.id}>{x.label}{x.stateName && x.stateName !== 'Normal' ? ` [${x.stateName}]` : ''}</option>)}
                 </select>
               </label>
@@ -426,13 +427,16 @@ export default function EntityDetailDrawer({ entity, onClose }: { entity: any; o
         <div className="card">
           <div className="card-title">关联事件（最近 {events.length} 条）</div>
           {events.map((e: any) => (
-            <div key={e.eventid} className="ev-row" style={e.noise ? { opacity: 0.55 } : undefined}>
-              <span className="ev-time">{fmtTime(e.clock)}</span>
-              <Badge sev={e.severity} />
-              <span className="ev-msg" title={e.noise ? `${e.message}\n※ ${e.noise}` : e.message}>{e.message}</span>
-              {e.noise && <span className="tag-chip" title={e.noise}>哨兵值噪声</span>}
-              {(e.tags || []).map((t: string) => <span key={t} className="tag-chip">{t}</span>)}
-            </div>
+            <React.Fragment key={e.eventid}>
+              <div className="ev-row" style={e.noise ? { opacity: 0.55 } : undefined}>
+                <span className="ev-time">{fmtTime(e.clock)}</span>
+                <Badge sev={e.severity} />
+                <span className="ev-msg" title={e.noise ? `${e.message}\n※ ${e.noise}` : e.message}>{e.message}</span>
+                {e.noise && <span className="tag-chip" title={e.noise}>哨兵值噪声</span>}
+                {(e.tags || []).map((t: string) => <span key={t} className="tag-chip">{t}</span>)}
+              </div>
+              <AiDiagnosis eventid={e.eventid} />
+            </React.Fragment>
           ))}
           {!events.length && <div style={{ color: 'var(--text-3)', fontSize: 12 }}>该对象近期无事件</div>}
         </div>

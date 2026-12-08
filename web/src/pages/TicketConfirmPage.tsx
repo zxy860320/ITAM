@@ -73,7 +73,7 @@ export default function TicketConfirmPage({ hash }: { hash: string }) {
               <button className="btn primary" disabled style={{ width: '100%', padding: '11px 0' }}>确认中…</button>
             )}
             {state === 'done' && (
-              <div style={{ background: 'rgba(76,175,80,.10)', border: '1px solid rgba(76,175,80,.35)', color: 'var(--sev-healthy)', borderRadius: 6, padding: '11px 14px', fontSize: 13, textAlign: 'center' }}>
+              <div style={{ background: 'var(--tint-ok)', border: '1px solid var(--sev-healthy)', color: 'var(--sev-healthy)', borderRadius: 6, padding: '11px 14px', fontSize: 13, textAlign: 'center' }}>
                 ✓ 已确认，工单 {info.no} 已结束。感谢您的确认，本页可关闭。
               </div>
             )}

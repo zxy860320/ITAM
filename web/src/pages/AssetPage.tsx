@@ -18,17 +18,26 @@ const TYPES = [
   { key: 'other',   label: '其他' },
 ];
 const TYPE_COLOR: Record<string, string> = {
-  server: 'var(--dom-server)', network: 'var(--dom-network)', vm: '#8b5cf6', database: 'var(--dom-database)',
-  pc: '#22D3EE', office: '#f472b6', web: 'var(--dom-service)', other: 'var(--text-3)',
+  server: 'var(--dom-server)', network: 'var(--dom-network)', vm: 'var(--dom-vm)', database: 'var(--dom-database)',
+  pc: 'var(--dom-pc)', office: 'var(--dom-office)', web: 'var(--dom-service)', other: 'var(--text-3)',
 };
 const STATUS_LABEL: Record<string, string> = { inuse: '使用中', spare: '闲置', repair: '维修中', retired: '已下线' };
 
-export default function AssetPage() {
+export default function AssetPage({ auth }: { auth?: { perms?: string[]; user?: { role?: string } } }) {
+  const canWrite = !!auth?.perms?.includes('asset.write');
+  const canCheckout = !!auth?.perms?.includes('asset.checkout');
+  const desktop = auth?.user?.role === 'desktop-support';
+  const [status, setStatus] = React.useState('');
+  const [details, setDetails] = React.useState<any>(null);
+  const [ticketNo, setTicketNo] = React.useState('');
+  const [recipient, setRecipient] = React.useState('');
+  const [checkoutBusy, setCheckoutBusy] = React.useState(false);
+  const [checkoutError, setCheckoutError] = React.useState('');
   const [stats, setStats] = React.useState<any>(null);
   const [rows, setRows] = React.useState<any[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
-  const [type, setType] = React.useState('');
+  const [type, setType] = React.useState(desktop ? 'pc' : '');
   const [q, setQ] = React.useState('');
   const [qDeb, setQDeb] = React.useState('');
   const [sort, setSort] = React.useState('');   // 后端白名单：name/type/ip/model/location/owner/env/status/credCount/updatedAt/createdAt
@@ -43,13 +52,13 @@ export default function AssetPage() {
     const t = setTimeout(() => setQDeb(q), 300);
     return () => clearTimeout(t);
   }, [q]);
-  React.useEffect(() => { setPage(1); }, [type, qDeb]);
+  React.useEffect(() => { setPage(1); }, [type, status, qDeb]);
 
   const reload = React.useCallback(() => {
-    api.assets({ type, q: qDeb, sort, dir: sort ? dir : '', page, size }).then(d => { setRows(d.rows || []); setTotal(d.total || 0); setErr(''); })
+    api.assets({ type, status, q: qDeb, sort, dir: sort ? dir : '', page, size }).then(d => { setRows(d.rows || []); setTotal(d.total || 0); setErr(''); })
       .catch(e => setErr(String(e.message || e)));
     api.assetsStats().then(setStats).catch(() => {});
-  }, [type, qDeb, sort, dir, page]);
+  }, [type, status, qDeb, sort, dir, page]);
   React.useEffect(() => { reload(); }, [reload]);
 
   // 表头点击：降序→升序→清除 三态循环（后端排序，跨页生效）
@@ -86,16 +95,13 @@ export default function AssetPage() {
   return (
     <div>
       <div className="stat-row" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-        <div className="card"><div className="stat-num">{stats?.total ?? '—'}</div><div className="stat-label">资产总数</div></div>
-        <div className="card"><div className="stat-num">{stats?.creds ?? '—'}</div><div className="stat-label">托管凭据（加密存储）</div></div>
-        <div className="card" style={{ gridColumn: 'span 2' }}>
-          <div className="card-title">类别分布</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: 12, color: 'var(--text-2)' }}>
-            {(stats?.types || []).map((t: any) => (
-              <span key={t.key}><i className="dom-dot" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: TYPE_COLOR[t.key], marginRight: 5 }} />{t.label} {stats?.byType?.[t.key] || 0}</span>
-            ))}
-          </div>
-        </div>
+        {Object.entries(STATUS_LABEL).map(([key, label]) => (
+          <button key={key} type="button" className="card asset-status-filter" aria-pressed={status === key}
+            onClick={() => setStatus(status === key ? '' : key)}>
+            <div className="stat-num">{stats?.byStatus?.[key] ?? (stats?.byStatus ? 0 : '—')}</div>
+            <div className="stat-label">{label}</div>
+          </button>
+        ))}
       </div>
 
       <div className="toolbar">
@@ -104,14 +110,14 @@ export default function AssetPage() {
             <button key={t.key} className={type === t.key ? 'on' : ''} onClick={() => setType(t.key)}>{t.label}</button>
           ))}
         </div>
-        <input placeholder="搜索 名称 / IP / 型号 / 负责人 / SN / 位置" value={q} onChange={e => setQ(e.target.value)} />
+        <input placeholder="搜索资产编号 / 名称 / 序列号 / 负责人 / 位置" value={q} onChange={e => setQ(e.target.value)} />
         <span className="spacer" style={{ flex: 1 }} />
         {sort && <button className="btn" title="清除排序，恢复按更新时间" onClick={() => { setSort(''); setDir('desc'); setPage(1); }}>清除排序</button>}
-        <button className="btn" onClick={doImport} disabled={importing}>{importing ? '导入中…' : '导入监控资产'}</button>
-        <button className="btn" style={{ borderColor: 'var(--dom-network)', color: 'var(--dom-network)' }}
+        {canWrite && <button className="btn" onClick={doImport} disabled={importing}>{importing ? '导入中…' : '导入监控资产'}</button>}
+        {canWrite && <button className="btn" style={{ borderColor: 'var(--dom-network)', color: 'var(--dom-network)' }}
           onClick={() => setEditing({ name: '', type: type || 'server', ip: '', model: '', os: '', sn: '', location: '', owner: '', env: '', status: 'inuse', remark: '', creds: [] })}>
           + 新增资产
-        </button>
+        </button>}
       </div>
 
       <div className="card" style={{ padding: '6px 14px 12px' }}>
@@ -136,15 +142,16 @@ export default function AssetPage() {
                 <td>{a.env || '—'}</td>
                 <td>{STATUS_LABEL[a.status] || a.status}</td>
                 <td className="num">
-                  {a.credCount > 0
+                  {canWrite && a.credCount > 0
                     ? <a style={{ color: 'var(--dom-network)', cursor: 'pointer' }} onClick={() => openCred(a.id)}>{a.credCount} 条</a>
                     : <span style={{ color: 'var(--text-3)' }}>0</span>}
                 </td>
                 <td className="mono" style={{ color: 'var(--text-3)' }}>{a.updatedAt ? fmtTime(a.updatedAt) : '—'}</td>
                 <td>
-                  <button className="btn" onClick={() => openCred(a.id)}>凭据</button>{' '}
+                  <button className="btn" onClick={() => openDetails(a.id)}>详情</button>{' '}
+                  {canWrite && <><button className="btn" onClick={() => openCred(a.id)}>凭据</button>{' '}
                   <button className="btn" onClick={() => editAsset(a.id)}>编辑</button>{' '}
-                  <button className="btn" style={{ color: 'var(--sev-critical)' }} onClick={() => del(a.id, a.name)}>删除</button>
+                  <button className="btn" style={{ color: 'var(--sev-critical)' }} onClick={() => del(a.id, a.name)}>删除</button></>}
                 </td>
               </tr>
             ))}
@@ -162,11 +169,70 @@ export default function AssetPage() {
         生产建议设 ITYW_CRED_KEY 环境变量固定密钥。
       </div>
 
+      {details && <aside className="workbench-assistant" aria-label="资产详情">
+        <div className="workbench-assistant-head"><strong>资产详情</strong>
+          <button className="btn" disabled={checkoutBusy} onClick={() => setDetails(null)}>关闭</button>
+        </div>
+        <h2>{details.name}</h2>
+        <dl className="asset-details-fields">
+          <dt>资产编号</dt><dd className="mono">{details.id}</dd>
+          <dt>序列号</dt><dd className="mono">{details.sn || '—'}</dd>
+          <dt>保管人</dt><dd>{details.owner || '—'}</dd>
+          <dt>位置</dt><dd>{details.location || '—'}</dd>
+          <dt>状态</dt><dd>{STATUS_LABEL[details.status] || details.status}</dd>
+        </dl>
+        {canCheckout && details.type === 'pc' && details.status === 'spare' && (
+          <form className="toolbar" onSubmit={event => { event.preventDefault(); void updateCheckout('checkout'); }}>
+            <label>领用人 <input required value={recipient} onChange={event => setRecipient(event.target.value)} /></label>
+            <label>关联工单号（选填） <input value={ticketNo} onChange={event => setTicketNo(event.target.value)} /></label>
+            <button className="btn" disabled={checkoutBusy}>办理领用</button>
+          </form>
+        )}
+        {canCheckout && details.type === 'pc' && details.status === 'inuse' && (
+          <button className="btn" disabled={checkoutBusy} onClick={() => updateCheckout('return')}>办理归还</button>
+        )}
+        {checkoutError && <p role="alert">{checkoutError}</p>}
+        <section className="workbench-queue">
+          <h2>领用与归还记录</h2>
+          <ul>{(details.checkoutHistory || []).slice().reverse().map((entry: any) => (
+            <li key={entry.at}><span>{entry.action === 'checkout' ? '领用' : '归还'} · {entry.owner || '—'} · {entry.actor}</span>
+              <span>{entry.ticketNo && <><a href={'#/tickets?q=' + encodeURIComponent(entry.ticketNo)}>{entry.ticketNo}</a> · </>}{fmtTime(entry.at)}</span></li>
+          ))}</ul>
+          {!details.checkoutHistory?.length && <p>暂无领用或归还记录</p>}
+        </section>
+      </aside>}
+
       {editing && <AssetEditor asset={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
       {credOf && <CredDrawer asset={credOf} onClose={() => setCredOf(null)} onChanged={reload}
         onEditAsset={() => { const a = credOf; setCredOf(null); setEditing(a); }} />}
     </div>
   );
+
+  async function openDetails(id: string) {
+    try {
+      setDetails(await api.asset(id));
+      setTicketNo('');
+      setRecipient('');
+      setCheckoutError('');
+    } catch (error) {
+      setErr((error as Error).message);
+    }
+  }
+
+  async function updateCheckout(action: 'checkout' | 'return') {
+    setCheckoutBusy(true);
+    setCheckoutError('');
+    try {
+      const result = await api.assetCheckout({ id: details.id, action, owner: recipient, ticketNo: action === 'checkout' ? ticketNo : undefined });
+      setDetails(result.asset);
+      setRecipient('');
+      reload();
+    } catch (error) {
+      setCheckoutError((error as Error).message);
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
 
   async function openCred(id: string) {
     try { setCredOf(await api.asset(id)); } catch (e: any) { alert(String(e.message || e)); }
@@ -207,7 +273,7 @@ function AssetEditor({ asset, onClose, onSaved }: { asset: any; onClose: () => v
   );
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div onClick={e => e.stopPropagation()} className="card" style={{ width: 'min(760px, 94vw)', maxHeight: '88vh', overflowY: 'auto' }}>
         <div className="card-title">{asset.id ? `编辑资产 · ${asset.name}` : '新增资产'}<span className="spacer" />
           <button className="btn" onClick={onClose}>取消</button>
@@ -282,7 +348,7 @@ function CredDrawer({ asset, onClose, onChanged, onEditAsset }: { asset: any; on
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 55, display: 'flex', justifyContent: 'flex-end' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', zIndex: 55, display: 'flex', justifyContent: 'flex-end' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: 'min(560px, 96vw)', background: 'var(--bg-card)', borderLeft: '1px solid var(--hairline)', padding: 20, overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
           <div>

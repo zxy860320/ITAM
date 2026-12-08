@@ -155,7 +155,7 @@ export function DiffView({ diff, onClose }: { diff: any; onClose?: () => void })
         <pre className="mono" style={{ margin: 0, fontSize: 11, lineHeight: 1.55, maxHeight: 420, overflow: 'auto' }}>
           {diff.lines.map((x: any, i: number) => (
             <div key={i} style={{
-              background: x.t === '+' ? 'rgba(76,175,80,.13)' : x.t === '-' ? 'rgba(255,82,82,.13)' : undefined,
+              background: x.t === '+' ? 'var(--tint-ok)' : x.t === '-' ? 'var(--tint-bad)' : undefined,
               color: x.t === '+' ? 'var(--sev-healthy)' : x.t === '-' ? 'var(--sev-critical)' : 'var(--text-3)',
               padding: '0 10px', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
             }}>
@@ -172,7 +172,7 @@ export function DiffView({ diff, onClose }: { diff: any; onClose?: () => void })
 
 export function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}
+    <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}
       onClick={onClose}>
       <div className="card" style={{ width: 'min(960px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', zIndex: 91 }}
         onClick={e => e.stopPropagation()}>

@@ -210,7 +210,7 @@ export default function OpsPage() {
 
       {/* 备份全文（脱敏）弹层 */}
       {detail && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}
           onClick={() => setDetail(null)}>
           <div className="card" style={{ width: 'min(920px, 92vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
             <div className="card-title">

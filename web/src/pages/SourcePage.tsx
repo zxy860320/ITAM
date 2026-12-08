@@ -69,7 +69,7 @@ export default function SourcePage() {
             <button className="btn" onClick={test}>测试连接并立即同步</button>
           </div>
           {testResult && !testResult.running && (
-            <div className="card" style={{ marginTop: 12, background: testResult.ok ? 'rgba(76,175,80,.07)' : 'rgba(255,82,82,.07)' }}>
+            <div className="card" style={{ marginTop: 12, background: testResult.ok ? 'var(--tint-ok)' : 'var(--tint-bad)' }}>
               <div className="mono" style={{ fontSize: 12, color: testResult.ok ? 'var(--sev-healthy)' : 'var(--sev-critical)' }}>
                 {testResult.ok ? '✔ 连接成功' : `✘ 同步失败：${testResult.error}`}
                 {' '}· 往返 {testResult.latencyMs}ms
