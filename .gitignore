@@ -42,3 +42,19 @@ agent/data/
 
 # agent 运行时字节码
 agent/__pycache__/
+server/data/incidents.json
+server/data/incidents.json.tmp
+server/data/published-topology.json
+server/data/published-topology.json.tmp
+server/data/diagnoses.json
+
+# 非本仓库项目的无关产物
+.vite/
+OpenGame/
+OpenGame-workspace/
+srv.yaml
+s1.yaml
+s2.yaml
+s3.yaml
+topo-p2-final.png
+topo-p2-zones-render.png
