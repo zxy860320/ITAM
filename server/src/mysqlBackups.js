@@ -113,6 +113,38 @@ export function mountMysqlBackups(app, { dataDir, authorize }) {
     })), jobs: history().slice(0, 100) });
   });
 
+  app.post('/api/mysql-backups/targets', authorize, (req, res) => {
+    const { label, host, port, username, password, databases } = req.body || {};
+    const field = value => typeof value === 'string' && value.length > 0 &&
+      value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value);
+    if (![label, host, username, password].every(field) || !/^[a-zA-Z0-9.:-]+$/.test(host) ||
+        !Number.isInteger(port) || port < 1 || port > 65535 || !Array.isArray(databases) ||
+        !databases.length || databases.length > 100 ||
+        databases.some(name => typeof name !== 'string' || !identifier.test(name))) {
+      return res.status(400).json({ error: '请填写有效的实例名称、地址、端口、账号、密码和数据库名' });
+    }
+    const config = targets();
+    const id = randomUUID();
+    const defaultsFile = path.join(directory, id + '.cnf');
+    const option = value => '"' + value.replace(/[\\"]/g, '\\$&') + '"';
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(defaultsFile, [
+      '[client]', 'protocol=TCP', 'host=' + option(host), 'port=' + port,
+      'user=' + option(username), 'password=' + option(password), '',
+    ].join('\n'), { flag: 'wx', mode: 0o600 });
+    const temp = path.join(directory, id + '.target.tmp');
+    try {
+      config.push({ id, label, defaultsFile, databases: [...new Set(databases)] });
+      fs.writeFileSync(temp, JSON.stringify(config, null, 2), { flag: 'wx', mode: 0o600 });
+      fs.renameSync(temp, configFile);
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      fs.rmSync(defaultsFile, { force: true });
+      throw error;
+    }
+    res.status(201).json({ id });
+  });
+
   app.post('/api/mysql-backups', authorize, (req, res) => {
     const target = targets().find(item => item.id === req.body?.targetId);
     if (!target) return res.status(400).json({ error: '请选择已配置的 MySQL 备份目标' });

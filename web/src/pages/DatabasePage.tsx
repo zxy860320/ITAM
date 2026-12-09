@@ -13,9 +13,32 @@ function MysqlBackups() {
   const [targetId, setTargetId] = React.useState('');
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [adding, setAdding] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
   const targets = data?.targets || [];
   const target = targets.find(item => item.id === targetId);
   const running = data?.jobs.some(job => job.status === 'running' && job.targetId === target?.id);
+
+  async function addTarget(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setSaving(true);
+    setError('');
+    try {
+      const result = await api.createMysqlBackupTarget({
+        label: String(values.get('label')).trim(), host: String(values.get('host')).trim(),
+        port: Number(values.get('port')), username: values.get('username'), password: values.get('password'),
+        databases: String(values.get('databases')).split(/[,，\s]+/).filter(Boolean),
+      });
+      setTargetId(result.id);
+      setAdding(false);
+      reload();
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function start(event: React.FormEvent) {
     event.preventDefault();
@@ -31,7 +54,19 @@ function MysqlBackups() {
     <h2>MySQL 备份</h2>
     {(err || error) && <p role="alert">{error || err}</p>}
     {!data && !err && <p>正在读取备份记录…</p>}
-    {data && !targets.length && <p>暂无备份目标。管理员可根据 server/data/mysql-backup-targets.example.json 配置实例。</p>}
+    {data && !targets.length && <p>新增一个 MySQL 实例后即可开始备份。</p>}
+    <button type="button" className="btn" onClick={() => setAdding(!adding)} disabled={saving}>
+      {adding ? '取消新增' : '新增备份实例'}
+    </button>
+    {adding && <form className="toolbar" onSubmit={addTarget}>
+      <label>实例名称 <input name="label" required /></label>
+      <label>主机地址 <input name="host" required /></label>
+      <label>端口 <input name="port" type="number" min="1" max="65535" defaultValue="3306" required /></label>
+      <label>备份账号 <input name="username" autoComplete="off" required /></label>
+      <label>密码 <input name="password" type="password" autoComplete="new-password" required /></label>
+      <label>数据库 <input name="databases" placeholder="多个库用逗号分隔" required /></label>
+      <button className="btn primary" disabled={saving}>{saving ? '保存中…' : '保存实例'}</button>
+    </form>}
     {!!targets.length && <form className="toolbar" onSubmit={start}>
       <label>备份实例 <select value={targetId} onChange={event => setTargetId(event.target.value)}>
         <option value="">选择实例</option>

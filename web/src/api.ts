@@ -22,6 +22,7 @@ async function post<T = any>(path: string, body?: any): Promise<T> {
 }
 export const api = {
   mysqlBackups: () => get('/mysql-backups'),
+  createMysqlBackupTarget: (body: unknown) => post('/mysql-backups/targets', body),
   startMysqlBackup: (targetId: string) => post('/mysql-backups', { targetId }),
   publishedTopology: () => get('/published-topology'),
   publishTopology: (body: unknown) => post('/published-topology', body),
