@@ -21,6 +21,8 @@ async function post<T = any>(path: string, body?: any): Promise<T> {
   return r.json();
 }
 export const api = {
+  mysqlBackups: () => get('/mysql-backups'),
+  startMysqlBackup: (targetId: string) => post('/mysql-backups', { targetId }),
   publishedTopology: () => get('/published-topology'),
   publishTopology: (body: unknown) => post('/published-topology', body),
   // 认证：全站门禁（大屏 /api/summary、/api/dashboard 匿名可读，其余需登录）

@@ -14,6 +14,7 @@ import { mountAssets } from './assets/assetRoutes.js';
 import { UserStore } from './auth/userStore.js';
 import { mountAuth, requirePerm } from './auth/authRoutes.js';
 import { TicketStore } from './tickets/ticketStore.js';
+import { mountMysqlBackups } from './mysqlBackups.js';
 import { mountPublishedTopology } from './publishedTopology.js';
 import { mountIncidents } from './tickets/incidentRoutes.js';
 import { mountTickets } from './tickets/ticketRoutes.js';
@@ -84,6 +85,7 @@ const canAck = requirePerm(userStore, 'event.ack');
 const canAssetWrite = requirePerm(userStore, 'asset.write');
 const canOpsExec = requirePerm(userStore, 'ops.exec');
 const canPlatformCfg = requirePerm(userStore, 'platform.config');
+mountMysqlBackups(app, { dataDir: DATA_DIR_EARLY, authorize: canPlatformCfg });
 mountPublishedTopology(app, { dataDir: DATA_DIR_EARLY, canPublish: canPlatformCfg });
 
 // ---------- 工单（个人工作台）：录入→邮件给确认人→确认→结束 ----------

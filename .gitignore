@@ -58,3 +58,5 @@ s2.yaml
 s3.yaml
 topo-p2-final.png
 topo-p2-zones-render.png
+server/data/mysql-backup-targets.json
+server/data/mysql-backups/

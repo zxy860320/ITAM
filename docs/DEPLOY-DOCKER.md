@@ -116,3 +116,17 @@ docker compose exec mysql mysqldump -uroot -p ityw_topology | gzip > topo-$(date
 | mysql | mysql:8.0 | utf8mb4；命名卷 `mysql_data`；healthcheck 供 topology depends_on |
 | agent | python:3.12-slim | LangGraph 助手（FastAPI :8791）；工具经 `server:8787/mcp`；记忆卷 `./agent/data` |
 | open-webui | ghcr.io/open-webui/open-webui:v0.12.5 | 备用助手标签（iframe 经 nginx 3001）；可选，不想起可 `docker compose up -d --scale open-webui=0` |
+
+### MySQL 按需备份
+
+数据库监控页的「MySQL 备份」面板需要平台配置权限。后端运行环境须安装 Oracle MySQL 的 `mysqldump`，并将它加入 PATH，或者通过 `ITYW_MYSQLDUMP` 指定可执行文件的绝对路径。Docker 部署也需要在主后端运行环境提供兼容的客户端和只读挂载的连接选项文件。
+
+1. 复制 `server/data/mysql-backup-targets.example.json` 为 `server/data/mysql-backup-targets.json`，配置实例名称、业务库列表和绝对 `defaultsFile` 路径。
+2. 在 `defaultsFile` 中用 `[client]` 设置 `host`、`port`、`user`、`password` 及所需 TLS 选项。限制文件读取权限，并为备份使用专用账号。
+3. 在数据库监控页发起备份。成功文件与任务记录保存在 `server/data/mysql-backups/`。请限制目录访问并纳入独立存储备份。首次使用请在隔离 MySQL 实例验证恢复。
+
+Windows 上的 MySQL 也可以作为远程备份源。在 ITYW 后端的连接选项文件里填写 Windows 主机地址和 MySQL 端口，确保后端能访问该端口。`defaultsFile` 是 ITYW 后端运行环境中的路径。
+
+需要为后续时间点恢复保留起点时，将对应目标的 `captureBinlogPosition` 设为 `true`。源库需启用 binlog，后端需使用支持 `--source-data` 的 Oracle MySQL 客户端，备份账号需具备该选项要求的权限。备份记录会显示文件和偏移量。
+
+在同一目标配置中加入 `binlogArchiveDir`（ITYW 后端运行环境可写的独立存储绝对路径）即可开启归档。后端每分钟检查并拉取已轮转日志，需要 `mysql`、`mysqlbinlog` 客户端，可通过 `ITYW_MYSQL`、`ITYW_MYSQLBINLOG` 指定。账号需要列出日志及远程读取 binlog 的权限。每个归档目录由一个 ITYW 后端实例写入。当前活跃日志要等源库轮转后才会归档，轮询频率不等于恢复点间隔。指定时间回放尚未接入。

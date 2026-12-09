@@ -1,0 +1,9 @@
+[
+  {
+    "id": "mysql-demo",
+    "label": "MySQL 演练实例",
+    "defaultsFile": "/绝对路径/mysql-backup.cnf",
+    "databases": ["app_db"],
+    "captureBinlogPosition": false
+  }
+]
